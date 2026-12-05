@@ -19,6 +19,16 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.204] — 2026-12-04
+
+**Planes using an FAA privacy address are now marked PIA.** Under the FAA's Privacy ICAO Address (PIA) program, a US aircraft can broadcast a stand-in address instead of its own, so its registration and owner aren't public. Aerodrome now recognizes these addresses and marks them everywhere a plane appears. On the Live map and the display board's map, the plane gets a dashed violet ring and a **PIA** label. In the Live list, the Watchlist and Military tabs, Search and the display board's rows, it gets a violet **PIA** tag. The panel that opens when you click it, and its aircraft page, show **PIA** too, and their owner line reads "Not public (privacy address)". Hover a PIA tag for a short explanation, and the map legend explains the new ring. Planes you saw before this update are marked as well. A military plane, or one on your watchlist, keeps its own ring and label on the map; the lists show both tags. Aerodrome only marks these addresses: it doesn't try to work out which plane is using one.
+
+### Behind the scenes
+
+- The privacy addresses come from the FAA's public aircraft registry: the N-numbers the FAA's ADS-B program office holds for the program (about 50,400), each turned into the address it broadcasts. The list ships with Aerodrome (`pia.py`), and `scripts/gen_pia.py` rebuilds it from a fresh copy of the registry. Before writing anything it checks its N-number-to-address formula against every registered aircraft, and it leaves out any registered aircraft's address, so a plane using its own registered address is never marked.
+- A receiver running readsb with its aircraft database also flags privacy addresses in its data (`dbFlags`). Aerodrome uses that flag as well, so an address newer than the bundled list is marked while the plane is on the map.
+- `/api/live`, `/api/watchlist`, `/api/military`, `/api/search` and `/api/aircraft/{icao}` carry a new `is_pia` field. Nothing new is stored in the database.
+
 ## [3.4.203] — 2026-11-25
 
 **The aircraft page's map now zooms in the same smaller steps as the Board and the Live map.** Each tap of + or − on an aircraft's map zooms about 1.2× in or out instead of doubling or halving it, and the scroll wheel and a pinch settle on the same steps, so all three maps behave alike. A double-click or double-tap still zooms in one full level (Shift + double-click zooms out).

@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.203 -->
+<!-- Version: 3.4.204 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -46,7 +46,8 @@ yourself, not the product you'd pitch."
 
 **Live.** What's in the sky right now, refreshed every few seconds: a
 list (ICAO, callsign, type, altitude, speed, distance, with military
-aircraft highlighted and watchlist entries tagged) beside a live radar
+aircraft highlighted, watchlist entries tagged, and planes using the FAA's
+privacy addresses tagged PIA) beside a live radar
 map that draws each aircraft by its type and altitude, with trails, range
 rings, optional weather radar and the airports around you. Click a plane
 for a panel with its owner, route, where it took off, live telemetry and a

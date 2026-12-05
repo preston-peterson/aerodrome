@@ -1,4 +1,4 @@
-<!-- Version: 3.4.203 -->
+<!-- Version: 3.4.204 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -113,6 +113,13 @@ body { font-family:var(--font); background:var(--bg0); color:var(--t1); min-heig
     font-size:11px; font-weight:600;
     font-family:var(--font); text-transform:uppercase;
     letter-spacing:.04em;
+}
+.title-row .pia-pill {
+    background:var(--pia-bg); color:var(--pia-text);
+    padding:3px 10px; border-radius:4px;
+    font-size:11px; font-weight:600;
+    font-family:var(--font); text-transform:uppercase;
+    letter-spacing:.04em; cursor:help;
 }
 .title-row .wl-pill {
     background:rgba(245, 158, 11, 0.15);
@@ -1020,6 +1027,11 @@ function renderDetail(d) {
         const milLabel = d.mil_label || 'MIL';
         pills += `<span class="mil-pill" style="background:${milColor}25;color:${milColor}">${escapeHtml(milLabel)}</span>`;
     }
+    // PIA: the aircraft broadcasts one of the FAA's privacy addresses, so
+    // its registration and owner aren't public (the Owner line says so too).
+    if (d.is_pia){
+        pills += `<span class="pia-pill" title="Privacy ICAO Address: under the FAA's privacy program this plane broadcasts a stand-in address, so its registration and owner aren't public.">PIA</span>`;
+    }
     if (d.is_watchlist){
         const wlLabel = d.watchlist_label || 'WATCHLIST';
         pills += `<span class="wl-pill">${escapeHtml(wlLabel)}</span>`;
@@ -1059,7 +1071,7 @@ function renderDetail(d) {
         </div>
 
         <div class="owner-line" id="ownerLine">
-            <span class="owner-label">Owner</span><span class="owner-name">${owner ? escapeHtml(owner) : '\u2014'}</span>
+            <span class="owner-label">Owner</span><span class="owner-name">${owner ? escapeHtml(owner) : (d.is_pia ? 'Not public (privacy address)' : '\u2014')}</span>
         </div>
         <div class="owner-line" id="registeredLine"${registeredTo ? '' : ' style="display:none"'}>
             <span class="owner-label">Registered to</span><span class="owner-name">${escapeHtml(registeredTo)}</span>

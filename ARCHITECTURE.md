@@ -53,6 +53,7 @@ The collector thread polls your local ADS-B receiver every N seconds (default 60
 | `flightaware.py` | FlightAware AeroAPI client for callsign route lookups, with a monthly call limit and caches |
 | `hexdb_resolver.py` | The hexdb.io tail-resolve queue and worker, shared by `server.py` and the collector |
 | `photo_resolver.py` | Aircraft photo lookup, cached in `photo_cache` |
+| `pia.py` | The FAA's Privacy ICAO Addresses, for the PIA mark (generated from the FAA aircraft registry by `scripts/gen_pia.py`) |
 | `route_resolver.py` | Callsign to flight-route lookup against adsb.lol's standing data, cached in `route_cache` |
 | `search.py` | Search backend: query parser and SQL builder |
 | `slow_query_log.py` | In-memory ring of slow queries for the diagnostics page |

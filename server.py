@@ -1,4 +1,4 @@
-# Version: 3.4.203
+# Version: 3.4.204
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 
 # Local — ICAO code → friendly display name lookups for the Stats cards.
 from designators import airline_name, aircraft_type_name
+from pia import is_pia
 # v2.50.13: central DB-connection helper that applies tuning pragmas
 import tzwindow
 from search import owner_names, window_sources
@@ -1557,6 +1558,17 @@ def _annotate_military(entry: dict):
     return entry
 
 
+def _annotate_pia(entry: dict, db_flags=None):
+    """Add is_pia: the aircraft broadcasts one of the FAA's privacy addresses
+    (Privacy ICAO Address program; the list in pia.py). A live record's
+    dbFlags bit 2 (readsb, with its aircraft database) counts too, so an
+    address newer than pia.py is marked while it's on the map."""
+    entry["is_pia"] = bool(is_pia(entry.get("icao") or "")
+                           or (isinstance(db_flags, int) and not isinstance(db_flags, bool)
+                               and db_flags & 4))
+    return entry
+
+
 def _annotate_watchlist(entry: dict):
     """v2.57.0: add is_watchlist / watchlist_label fields to a DB-sourced
     row dict.
@@ -2683,6 +2695,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                     "is_military": is_mil,
                     "mil_label": mil_label,
                     "mil_color": mil_color,
+                    "is_pia": _annotate_pia({"icao": icao_up}, ac.get("dbFlags"))["is_pia"],
                     "squawk": _normalize_squawk_str(ac.get("squawk")),
                     # v3.5.0 (radar): directional + classification fields the
                     # live map needs at render time. `track` is true ground
@@ -2781,6 +2794,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             sighting_count = int(entry.pop("sighting_count") or 0)
             entry["distance"] = _distance_from_receiver(entry.get("lat"), entry.get("lon"))
             _annotate_military(entry)
+            _annotate_pia(entry)
             # v2.83.3: derive country from the ICAO 24-bit address (pure
             # function of the hex, no DB/network). Only the latest row per
             # aircraft is annotated now, not every sighting.
@@ -2851,6 +2865,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             sighting_count = int(entry.pop("sighting_count") or 0)
             entry["distance"] = _distance_from_receiver(entry.get("lat"), entry.get("lon"))
             _annotate_military(entry)
+            _annotate_pia(entry)
             entry["sighting_count"] = sighting_count
             aircraft.append({"latest": entry, "sightings": [], "sighting_count": sighting_count})
 
@@ -3184,6 +3199,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             # styling as Live/Watchlist/Military/All-tab rows. _annotate_military
             # mutates the dict in place.
             _annotate_military(row)
+            _annotate_pia(row)
             # v2.57.0: attach watchlist annotation (is_watchlist /
             # watchlist_label) so the Search card can render the
             # orange WATCHLIST chip with the user's custom label.
@@ -13288,6 +13304,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         if d.get("last_callsign") and not d.get("callsign"):
             d["callsign"] = d["last_callsign"]
         _annotate_military(d)
+        _annotate_pia(d)
         _annotate_watchlist(d)
 
         return d

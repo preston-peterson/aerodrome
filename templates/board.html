@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
-<!-- Version: 3.4.203 -->
+<!-- Version: 3.4.204 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Display board — Aerodrome</title>
@@ -73,6 +73,7 @@ body:not(.mouse) *{cursor:none!important}
 .pill{font-family:var(--mono);font-weight:700;padding:.1rem .45rem;border-radius:.3rem;font-size:.72rem}
 .pill.mil{background:var(--red);color:#fff}
 .pill.wl{background:var(--cyan);color:#06222b}
+.pill.pia{background:#a78bfa;color:#1e1036}
 /* z-index note (v3.4.113): everything that must float above the radar map
    sits ABOVE Leaflet's stacking range (panes 200-700, controls 800) — the
    v3.4.112 tiles buried the gear + banner, which had pre-Leaflet z-indexes. */
@@ -696,18 +697,29 @@ function isBalloon(a){
 // visibly disagreed. Rings mirror the Live rm-ring too: military red /
 // watchlist amber, drawn just OUTSIDE the glyph (the viewBox grows so the
 // glyph itself stays the same size; military takes precedence, never both).
+// The pill an aircraft carries on the scope and in the rows: MIL, else its
+// watchlist label, else PIA (it broadcasts one of the FAA's privacy addresses).
+const PIA_TITLE = "Privacy ICAO Address: under the FAA's privacy program this plane broadcasts a stand-in address, so its registration and owner aren't public.";
+function boardPill(a){
+  return a.is_military ? `<span class="pill mil">${escapeHtml(a.mil_label || 'MIL')}</span>`
+       : a.is_watchlist ? `<span class="pill wl">${escapeHtml(a.watchlist_label || 'WL')}</span>`
+       : a.is_pia ? `<span class="pill pia" title="${escapeHtml(PIA_TITLE)}">PIA</span>` : '';
+}
+
 function chevronSvg(a, sizeRem){
   const rot = (a.track == null) ? 0 : Math.round(a.track);
   const col = altColor(a.altitude);
   const dk = 'rgba(0,0,0,.45)';
   const heli = (a.category || '').toUpperCase() === 'A7';
   const ringCol = a.is_military ? (a.mil_color || '#ef4444')
-                : a.is_watchlist ? '#f59e0b' : null;
+                : a.is_watchlist ? '#f59e0b' : a.is_pia ? '#a78bfa' : null;
+  // A PIA ring is dashed, as on the Live map.
+  const dash = (!a.is_military && !a.is_watchlist && a.is_pia) ? ' stroke-dasharray="5 3.5"' : '';
   const vb = ringCol ? '-5 -5 34 34' : '0 0 24 24';
   const px = ringCol ? sizeRem * 34 / 24 : sizeRem;
   const s = `width:${px}rem;height:${px}rem`;
   const ring = ringCol
-    ? `<circle cx="12" cy="12" r="15" fill="none" stroke="${escapeHtml(ringCol)}" stroke-width="2"/>` : '';
+    ? `<circle cx="12" cy="12" r="15" fill="none" stroke="${escapeHtml(ringCol)}" stroke-width="2"${dash}/>` : '';
   // Type silhouette (mirrors the Live radar's _radarTypeSvg): map.type_shapes
   // on + known typecode -> the generated path; otherwise the chevron below.
   // A balloon never draws one; a helicopter only when its typecode is a
@@ -1334,8 +1346,7 @@ function renderDetail(st){
   const ph = photoFor(a.icao);
   const own = ownerFor(a.icao);
   const rt = routeFor(a);
-  const pill = a.is_military ? `<span class="pill mil">${escapeHtml(a.mil_label || 'MIL')}</span>`
-             : (a.is_watchlist ? `<span class="pill wl">${escapeHtml(a.watchlist_label || 'WL')}</span>` : '');
+  const pill = boardPill(a);
   const phHtml = ph
     ? `<img src="${escapeHtml(ph.url)}" alt="">`
     : `<div class="phfall">${escapeHtml(a.type_desc || a.aircraft_type || 'no photo')}</div>`;
@@ -1452,14 +1463,13 @@ function renderScope(el, opts){
   contacts.forEach(a => {
     seen.add(a.icao);
     const size = opts.big ? 1.6 : 1.35;
-    const pill = a.is_military ? `<span class="pill mil">${escapeHtml(a.mil_label || 'MIL')}</span>`
-               : (a.is_watchlist ? `<span class="pill wl">${escapeHtml(a.watchlist_label || 'WL')}</span>` : '');
+    const pill = boardPill(a);
     let labHtml = '';
     if (lm !== 'off') {
       const tail = lm === 'full' ? ` <small>· ${fmtAltShort(a.altitude)}</small>` : '';
       labHtml = `<div class="lab">${pill ? pill + ' ' : ''}${escapeHtml(a.callsign || a.icao)}${tail}</div>`;
     } else if (pill) {
-      // Labels off: military/watchlist still show their pill (AF1 stays AF1)
+      // Labels off: military/watchlist/PIA still show their pill (AF1 stays AF1)
       // — mirrors the Live radar's always-visible MIL/WL pills.
       labHtml = `<div class="labp">${pill}</div>`;
     }
@@ -1620,8 +1630,7 @@ function renderB(){
     const rtHtml = rt
       ? rt.stops.map(s => escapeHtml(s.icao)).join('<span class="arr">→</span>')
       : '<span class="na">—</span>';
-    const pill = a.is_military ? ` <span class="pill mil">${escapeHtml(a.mil_label || 'MIL')}</span>`
-               : (a.is_watchlist ? ` <span class="pill wl">${escapeHtml(a.watchlist_label || 'WL')}</span>` : '');
+    const pill = (boardPill(a) ? ' ' + boardPill(a) : '');
     return `<tr>
       <td style="width:8.6rem">${phHtml}</td>
       <td class="cs">${escapeHtml(a.callsign || a.icao)}${pill}</td>
@@ -1749,8 +1758,7 @@ function _railCard(a){
   const phHtml = ph
     ? `<img src="${escapeHtml(ph.url)}" alt="">`
     : `<div class="phfall">${escapeHtml(a.type_desc || a.aircraft_type || 'no photo')}</div>`;
-  const pill = a.is_military ? `<span class="pill mil">${escapeHtml(a.mil_label || 'MIL')}</span>`
-             : (a.is_watchlist ? `<span class="pill wl">${escapeHtml(a.watchlist_label || 'WL')}</span>` : '');
+  const pill = boardPill(a);
   const rt = routeFor(a);
   const own = ownerFor(a.icao);
   const rtHtml = rt

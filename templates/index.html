@@ -1,4 +1,4 @@
-<!-- Version: 3.4.203 -->
+<!-- Version: 3.4.204 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -636,6 +636,10 @@
         .radar-marker.wl .rm-ring {
             display:block; border:2px solid var(--amber);
         }
+        /* PIA (privacy address): the same ring, dashed, in violet. */
+        .radar-marker.pia .rm-ring {
+            display:block; border:2px dashed var(--pia);
+        }
         /* Label sits ABOVE the marker so the cursor doesn't cover it on
            hover (the marker itself is under the pointer). */
         .radar-marker .rm-label {
@@ -656,6 +660,10 @@
         .radar-marker.wl .rm-label {
             display:block; background:rgba(245,158,11,.18);
             color:var(--amber-text); border:1px solid rgba(245,158,11,.5);
+        }
+        .radar-marker.pia .rm-label {
+            display:block; background:var(--pia-bg);
+            color:var(--pia-text); border:1px solid var(--pia-bdr);
         }
         .radar-marker.selected .rm-glyph { filter:drop-shadow(0 0 4px var(--cyan)); }
         .radar-marker.selected .rm-label { display:block; }
@@ -703,6 +711,7 @@
             border-radius:5px; letter-spacing:.04em; }
         .ro-badge.mil { background:rgba(239,68,68,.18); color:#ef4444; border:1px solid rgba(239,68,68,.5); }
         .ro-badge.wl  { background:rgba(56,189,248,.18); color:#38bdf8; border:1px solid rgba(56,189,248,.5); }
+        .ro-badge.pia { background:var(--pia-bg); color:var(--pia-text); border:1px solid var(--pia-bdr); }
         .ro-close { flex:0 0 auto; border:0; background:transparent; cursor:pointer;
             color:var(--t3); font-size:16px; line-height:1; padding:2px 4px; border-radius:4px; }
         .ro-close:hover { color:var(--t1); background:var(--bg2); }
@@ -874,6 +883,7 @@
         .rl-btn svg { width:14px; height:14px; }
         .rl-mil { border:2px solid #ef4444; background:transparent; }
         .rl-wl { border:2px solid var(--amber); background:transparent; }
+        .rl-pia { border:2px dashed var(--pia); background:transparent; }
         .rl-rx { background:var(--cyan); }
         /* Legend toggle button — same look as the theme/zoom controls. */
         #radarMap .map-legend-btn {
@@ -1263,6 +1273,8 @@
            attribute (set when the pill renders). The .c-icao cell
            stacks the pill below the ICAO link via flex-column so
            the ellipsis-clipped pill doesn't push other columns. */
+        /* PIA pill: same shape as .sp-label (it carries both classes). */
+        .sp-label.pia-pill { background: var(--pia-bg); color: var(--pia-text); }
         .wl-pill {
             font-family: var(--font); font-size: 9px; font-weight: 600;
             text-transform: uppercase; letter-spacing: .05em;
@@ -2483,6 +2495,7 @@
                     <div class="rl-title">Rings</div>
                     <div class="rl-row"><span class="rl-swatch rl-mil"></span> Military, tagged MIL or its own label</div>
                     <div class="rl-row"><span class="rl-swatch rl-wl"></span> On your watchlist, tagged with your label</div>
+                    <div class="rl-row rl-top"><span class="rl-swatch rl-pia"></span> Privacy address, tagged PIA: its registration and owner aren't public</div>
                     <div class="rl-row"><span class="rl-swatch rl-rx"></span> Your receiver, with range rings</div>
                 </div>
                 <!-- Each icon is copied from its button when the legend opens, so the
@@ -3252,6 +3265,13 @@ function _renderTrackUrl(tmpl, hex, reg){
 // render or should fall back.
 let tailMap = {};
 
+// PIA pill for a row: the aircraft broadcasts one of the FAA's privacy
+// addresses (the server's is_pia). Shown after the MIL pill, wherever it is.
+const PIA_TITLE = "Privacy ICAO Address: under the FAA's privacy program this plane broadcasts a stand-in address, so its registration and owner aren't public.";
+function piaPillHtml(r){
+    return (r && r.is_pia) ? `<span class="sp-label pia-pill" title="${escapeHtml(PIA_TITLE)}">PIA</span>` : '';
+}
+
 // v2.55.0: ICAO-as-link helper. Wraps an ICAO hex in an anchor that
 // navigates to the dedicated aircraft detail page. Used everywhere an
 // ICAO appears in a row or drill panel — the detail page is the
@@ -3393,6 +3413,7 @@ function render(tab) {
             let lbl = safeMilColor
                 ? `<span class="sp-label" style="background:${safeMilColor}20;color:${safeMilColor}">${safeMilLabel}</span>`
                 : '';
+            lbl += piaPillHtml(ac);
             // v2.59.1: card-row layout for Live tab. Same as
             // Watchlist/Military pattern — div wrapper with
             // .row-card.live-grid, span children for each cell.
@@ -3459,6 +3480,7 @@ function render(tab) {
         let lbl = safeMilColor
             ? `<span class="sp-label" style="background:${safeMilColor}20;color:${safeMilColor}">${safeMilLabel}</span>`
             : '';
+        lbl += piaPillHtml(ac);
         // v2.55.0: ICAO is now a link to the aircraft detail page;
         // inline-drill expansion was removed in this release because
         // the dedicated detail page provides the same per-sighting
@@ -4066,6 +4088,9 @@ function _radarBuildIcon(ac){
     // takes precedence so the two coloured rings never collide; an aircraft
     // that's both reads as military).
     const isWl = !isMil && !!ac.is_watchlist;
+    // PIA (privacy address): a dashed violet ring and a PIA pill, unless the
+    // aircraft is military or on the watchlist (their ring and label win).
+    const isPia = !isMil && !isWl && !!ac.is_pia;
     // Helicopters (category A7) get a rotor-disc glyph, drawn heading-agnostic,
     // unless their typecode has a rotorcraft silhouette (see _radarDrawsShape).
     // Balloons (category B2 / type BALL / balloon-fleet callsign) get an
@@ -4079,13 +4104,14 @@ function _radarBuildIcon(ac){
     // Whole degrees: no one can see less on a marker this size, and most small
     // heading changes then leave the icon as it was (see _radarSetIcon).
     const rot = ((!typeSvg && (isHeli || isBalloon)) || track == null) ? 0 : Math.round(track);
-    const cls = 'radar-marker' + (isMil ? ' mil' : '') + (isWl ? ' wl' : '')
+    const cls = 'radar-marker' + (isMil ? ' mil' : '') + (isWl ? ' wl' : '') + (isPia ? ' pia' : '')
         + (radarLabelsMode() === 'all' ? ' labeled' : '')
         + (ac.icao === _radar.selectedIcao ? ' selected' : '');
-    // Label: military + watchlist show their pill label (always visible via
-    // CSS); everyone else gets the callsign (visible on hover/selected only).
+    // Label: military, watchlist and PIA show their pill label (always visible
+    // via CSS); everyone else gets the callsign (visible on hover/selected only).
     const label = isMil ? (ac.mil_label || 'MIL')
         : isWl ? (ac.watchlist_label || 'WL')
+        : isPia ? 'PIA'
         : (ac.callsign || ac.icao || '');
     // Ring sized a little larger than the glyph.
     const ringPx = size + 8;
@@ -4455,7 +4481,8 @@ function _radarRenderOverlay(ac){
     set('roCallsign', ac.callsign || ac.icao || '—');
     const badge = document.getElementById('roBadge');
     if(badge){
-        if(ac.is_military){ badge.style.display=''; badge.className='ro-badge mil'; badge.textContent = ac.mil_label || 'MIL'; }
+        if(ac.is_military){ badge.style.display=''; badge.className='ro-badge mil'; badge.textContent = ac.mil_label || 'MIL'; badge.title = ''; }
+        else if(ac.is_pia){ badge.style.display=''; badge.className='ro-badge pia'; badge.textContent = 'PIA'; badge.title = PIA_TITLE; }
         else { badge.style.display='none'; }
     }
     const sub = [ac.icao, ac.aircraft_type, ac.type_desc].filter(Boolean).join(' · ');
@@ -4501,7 +4528,7 @@ function _radarSetOwner(info){
     const owner = (info && info.owner) ? info.owner : '';
     const reg = (info && info.registration) ? info.registration : '';
     const regTo = (info && info.registered_to) ? info.registered_to : '';
-    const val = owner || op || '—';
+    const val = owner || op || (ac && ac.is_pia ? 'Not public (privacy address)' : '—');
     const regTxt = reg ? ` <span style="color:var(--t3)">(${escapeHtml(reg)})</span>` : '';
     el.innerHTML = `<span class="k">Owner / operator</span><span class="v">${escapeHtml(val)}${regTxt}</span>`
         + (regTo ? `<span class="k ro-regto">Registered to</span><span class="v">${escapeHtml(regTo)}</span>` : '');
@@ -6768,6 +6795,7 @@ function _renderSearchCard(r){
         const safeMilColor = escapeHtml(String(milColor));
         pills += `<span class="sp-label" style="background:${safeMilColor}20;color:${safeMilColor}" title="${escapeHtml(milLabel)}">${escapeHtml(milLabel)}</span>`;
     }
+    pills += piaPillHtml(r);
     if (r.is_watchlist){
         const wlLabel = r.watchlist_label || 'WATCHLIST';
         // v2.57.1: title attribute shows the full label on hover, since

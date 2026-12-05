@@ -44,6 +44,8 @@
     --link:#06b6d4; --link-hover:#22d3ee;
     --code-accent:#fbbf24;  /* inline-code text on dark card bg */
     --purple:#a78bfa;  /* violet-400, used for 'security' changelog tag */
+    /* PIA (privacy address) mark: ring, label and pill colors. */
+    --pia:#a78bfa; --pia-text:#c4b5fd; --pia-bg:rgba(167,139,250,.16); --pia-bdr:rgba(167,139,250,.55);
     /* Row striping / shadow / subtle bg tints */
     --row-stripe:rgba(255,255,255,0.02);
     --shadow:0 4px 14px rgba(0,0,0,0.4);
@@ -69,6 +71,7 @@
     --red-text:#b91c1c; --amber-text:#b45309; --green-text:#166534;
     --code-accent:#b45309;  /* amber-700, contrasts on light card bg */
     --purple:#7c3aed;  /* violet-600, contrast on light */
+    --pia:#7c3aed; --pia-text:#6d28d9; --pia-bg:rgba(124,58,237,.10); --pia-bdr:rgba(124,58,237,.45);
     --row-stripe:rgba(0,0,0,0.025);
     --shadow:0 2px 8px rgba(0,0,0,0.08);
     --font:'Outfit',sans-serif; --mono:'JetBrains Mono',monospace;

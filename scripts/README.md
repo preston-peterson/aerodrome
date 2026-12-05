@@ -208,6 +208,21 @@ Other flags: `--out PATH` (default `static/airports.json`), `--info-out PATH`
 default today). An existing file path is used as given; one that is absent is
 downloaded.
 
+## `gen_pia.py`
+
+Regenerates `pia.py`, the FAA's Privacy ICAO Addresses behind the PIA mark,
+from the FAA aircraft registry (`ReleasableAircraft.zip`, US government data,
+about 75 MB). The addresses are the N-numbers the FAA's ADS-B program office
+holds in reserve (`RESERVED.txt`). Before writing, it checks its N-number to
+address formula against every registered aircraft in `MASTER.txt` and leaves
+out any registered aircraft's address. Only addresses are written, never a name.
+
+```bash
+python3 scripts/gen_pia.py                                        # downloads the registry
+python3 scripts/gen_pia.py --zip ReleasableAircraft.zip           # use a copy you have
+python3 scripts/gen_pia.py --zip ReleasableAircraft.zip --check   # exit 1 if pia.py would change
+```
+
 ## `gen_type_classes.py`
 
 Regenerates `type_classes.py` from `scripts/doc8643.csv` (ICAO DOC 8643). The
