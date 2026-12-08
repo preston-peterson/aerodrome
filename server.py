@@ -1,4 +1,4 @@
-# Version: 3.4.204
+# Version: 3.4.205
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -62,6 +62,7 @@ import auto_update
 # v3.4.182: the maps' airport layer (OurAirports data near the receiver).
 import airports as airports_data
 import airport_events
+import airport_traffic
 import flights as flights_mod
 # v3.4.148: every config.yaml write goes through config_io (all or nothing,
 # under CONFIG_LOCK).
@@ -1315,6 +1316,30 @@ def _haversine(lat1, lon1, lat2, lon2):
     home; this delegate keeps the call-site signature stable.
     """
     return _dist_haversine(lat1, lon1, lat2, lon2, unit="km")
+
+
+def _distance_to(lat1, lon1, lat2, lon2):
+    """Distance between two points in the receiver's display unit, or None."""
+    if None in (lat1, lon1, lat2, lon2):
+        return None
+    km = _haversine(lat1, lon1, lat2, lon2)
+    if km is None:
+        return None
+    unit = ((CONFIG.get("receiver", {}) or {}).get("distance_unit") or "mi").lower()
+    return _dist_to_user_unit(km, unit)
+
+
+def _airport_status_entry(st, lat, lon, airport):
+    """One aircraft's arriving/departed status for the API: the state, when it
+    began, the takeoff time and runway for a departure, and how far it is from
+    the airport (from (lat, lon), else its last stored position)."""
+    last = st.get("last")
+    if (lat is None or lon is None) and last:
+        lat, lon = last[1], last[2]
+    out = {k: v for k, v in st.items() if k not in ("last", "callsign")}
+    d = _distance_to(lat, lon, airport["lat"], airport["lon"])
+    out["distance"] = None if d is None else round(d, 1)
+    return out
 
 
 def _distance_from_receiver(ac_lat, ac_lon):
@@ -2631,7 +2656,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
 
     # --- Live (direct from receiver, no DB) ---
     @app.get("/api/live")
-    def get_live():
+    def get_live(airport: str = ""):
         from collector import (is_military, clean_icao_hex, _to_number,
                                _sanitize_feed_record)
         receiver = CONFIG["receiver"]
@@ -2726,7 +2751,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             # the receiver location isn't configured — the frontend then skips
             # the receiver marker/rings and just centers on the aircraft.
             _rx = CONFIG.get("receiver", {})
-            return {
+            out = {
                 "aircraft": result,
                 "count": len(result),
                 "last_updated": int(time.time()),
@@ -2736,6 +2761,13 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                     "distance_unit": (_rx.get("distance_unit") or "mi").lower(),
                 },
             }
+            # v3.4.205: ?airport=KDFW (or DFW) — each aircraft arriving at or
+            # departing from it gets `airport_status`; the filter itself is the
+            # page's (Live map, display board). Its own try: a failure here
+            # leaves the live list as it was.
+            if airport:
+                out["airport"] = _live_airport(result, airport)
+            return out
         except Exception as e:
             logger.error(f"Live fetch failed: {e}")
             _rx = CONFIG.get("receiver", {})
@@ -2743,6 +2775,43 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                     "receiver": {"lat": _rx.get("latitude"), "lon": _rx.get("longitude"),
                                  "distance_unit": (_rx.get("distance_unit") or "mi").lower()},
                     "error": str(e)}
+
+    def _live_airport(result, code):
+        apt = airport_traffic.resolve(CONFIG, code)
+        if apt is None:
+            return {"found": False, "code": re.sub(r"[^A-Z0-9]", "", str(code).upper())[:7]}
+        try:
+            conn = _open_db_conn(CONFIG["data"]["db_file"])
+            try:
+                sts, ok, n_land = airport_traffic.statuses(conn, CONFIG, apt["code"],
+                                                           db_key=CONFIG["data"]["db_file"])
+            finally:
+                conn.close()
+        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as e:
+            logger.warning(f"Airport filter {apt['code']}: {e}")
+            return dict(airport_traffic.describe(apt, False, 0), error="unavailable")
+        for e in result:
+            st = sts.get(e["icao"])
+            e["airport_status"] = _airport_status_entry(st, e.get("lat"), e.get("lon"), apt) if st else None
+        return airport_traffic.describe(apt, ok, n_land)
+
+    # The airports the Live filter's box suggests, busiest first (v3.4.205).
+    @app.get("/api/live/airports")
+    def get_live_airports():
+        try:
+            conn = _open_db_conn(CONFIG["data"]["db_file"])
+            try:
+                found = airport_traffic.options(conn, CONFIG)
+            finally:
+                conn.close()
+        except sqlite3.OperationalError as e:
+            if "no such" not in str(e):
+                raise
+            found = []
+        except (OSError, ValueError, KeyError, TypeError) as e:     # the airport list itself
+            logger.warning(f"Airport filter list: {e}")
+            found = []
+        return {"ok": True, "airports": found, "min_landings": airport_traffic.MIN_LANDINGS}
 
     # --- Military ---
     # v3.4.48: NON-async (plain def), same rationale as /api/watchlist below
@@ -5396,6 +5465,8 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         conn = _open_db_conn(CONFIG["data"]["db_file"])
         try:
             j = airport_events.airport_summary(conn, CONFIG, key, now_ts, start_ts)
+            if j is not None:
+                j.update(_coming_in(conn, key))
         except sqlite3.OperationalError as e:
             if "no such" not in str(e):
                 raise
@@ -5408,6 +5479,25 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         if j is None:
             raise HTTPException(status_code=404, detail="not an airport near the receiver")
         return j
+
+    def _coming_in(conn, code):
+        """The airport panel's "Coming in" list (v3.4.205): the aircraft in view
+        arriving there, on approach first, then nearest first."""
+        apt = airport_traffic.resolve(CONFIG, code)
+        if apt is None:
+            return {"arrivals": False, "landings_30d": 0, "coming_in": []}
+        sts, ok, n_land = airport_traffic.statuses(conn, CONFIG, apt["code"], db_key=CONFIG["data"]["db_file"])
+        rows = []
+        for icao, st in sts.items():
+            if st["state"] == "departed":
+                continue
+            last = st.get("last") or (None, None, None, None)
+            e = _airport_status_entry(st, None, None, apt)
+            rows.append({"icao": icao, "callsign": st.get("callsign") or "", "state": st["state"],
+                         "distance": e["distance"], "altitude": last[3]})
+        rows.sort(key=lambda r: (r["state"] != "approach", r["distance"] if r["distance"] is not None else 1e9))
+        return {"arrivals": ok, "landings_30d": n_land, "min_landings": airport_traffic.MIN_LANDINGS,
+                "coming_in": rows[:8]}
 
     # =========================================================================
     # /api/airports/{code} and /api/airports/{code}/moves — the airport page (v3.4.186)

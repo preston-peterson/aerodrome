@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.204 -->
+<!-- Version: 3.4.205 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -55,6 +55,16 @@ photo. Click an airport's code for its takeoffs and landings today, and
 from there its own page: a year of takeoffs and landings, its busiest
 hours, runway use and who visits.
 
+Type an airport's code (KDFW or DFW) in the Live tab's Airport box, or use
+the buttons on its panel, to see only the aircraft arriving there or leaving
+it. Departures are the planes your receiver saw take off from it. Arrivals
+come in two kinds: "on approach", lined up and descending toward it in the
+last few minutes, and "expected", a flight that usually lands there at about
+this time and is heading that way, often 15 to 20 minutes ahead. Both are
+learned from the takeoffs and landings your receiver has recorded, so nothing
+is looked up, and arrivals are offered only at airports where it has seen
+enough landings; at the rest the filter shows departures.
+
 ![Watchlist tab](docs/screenshot-watchlist.png)
 
 **Watchlist.** Aircraft you've flagged to follow. Add by ICAO, callsign
@@ -106,7 +116,9 @@ slide-out card with its photo, operator, route, and live telemetry, and the
 view snaps back to its home framing after a few idle minutes so a wandering
 zoom never strands the kiosk. The first visit shows a picker;
 `/board?mode=radar|board|hybrid` skips it for kiosk autostart, and a 1080p
-TV on a Raspberry Pi is all the hardware it needs.
+TV on a Raspberry Pi is all the hardware it needs. Add `airport=KDFW` to show
+only that airport's arrivals and departures (`&show=arrivals` for one side);
+the flight-board layout then reads like an airport's arrivals screen.
 
 ![Display board — flight-board layout](docs/screenshot-board-flight.png)
 

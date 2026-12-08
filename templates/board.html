@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
-<!-- Version: 3.4.204 -->
+<!-- Version: 3.4.205 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Display board — Aerodrome</title>
@@ -74,6 +74,27 @@ body:not(.mouse) *{cursor:none!important}
 .pill.mil{background:var(--red);color:#fff}
 .pill.wl{background:var(--cyan);color:#06222b}
 .pill.pia{background:#a78bfa;color:#1e1036}
+/* v3.4.205: ?airport= — arriving (violet; dashed = expected) and departed (cyan). */
+.pill.arr{background:#a78bfa;color:#1e1036}
+.pill.arr.exp{background:transparent;color:#a78bfa;box-shadow:inset 0 0 0 1px #a78bfa;outline:1px dashed #a78bfa;outline-offset:-1px}
+.pill.dep{background:#22d3ee;color:#06222b}
+.afchip{font-family:var(--mono);font-size:.8rem;font-weight:700;letter-spacing:.08em;color:var(--t1);
+  border:1px solid var(--cyan);border-radius:.35rem;padding:.15rem .5rem;white-space:nowrap}
+.afchip.bad{border-color:var(--red);color:var(--red)}
+.fids{display:grid;grid-template-columns:1fr 1fr;gap:1rem 2.6rem;padding:.6rem 1.8rem 0}
+.fids .ttl{grid-column:1/-1;font-size:1.5rem;font-weight:700;letter-spacing:.02em}
+.fids .ttl small{color:var(--t3);font-weight:500;font-size:1rem;margin-left:.6rem}
+.fids h2{margin:0 0 .3rem;font-size:.95rem;letter-spacing:.16em;text-transform:uppercase}
+.fids h2.a{color:#a78bfa}.fids h2.d{color:#22d3ee}
+.fids .r{display:grid;grid-template-columns:9.5rem 5rem 1fr 6.5rem;gap:1rem;padding:.62rem 0;
+  border-top:1px solid #1c2638;font-family:var(--mono);font-size:1.4rem;align-items:center}
+.fids .cs{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fids .ty{color:var(--t3);font-size:1.05rem}
+.fids .s{font-family:var(--font);font-size:1.2rem;white-space:nowrap}
+.fids .s.app{color:#a78bfa;font-weight:700}.fids .s.exp{color:#a78bfa;opacity:.8}.fids .s.dep{color:#22d3ee}
+.fids .num{text-align:right;color:var(--t2)}
+.fids .none{color:var(--t3);font-size:1.1rem;padding:.7rem 0;border-top:1px solid #1c2638}
+.fids .note{grid-column:1/-1;color:var(--t3);font-size:1rem}
 /* z-index note (v3.4.113): everything that must float above the radar map
    sits ABOVE Leaflet's stacking range (panes 200-700, controls 800) — the
    v3.4.112 tiles buried the gear + banner, which had pre-Leaflet z-indexes. */
@@ -424,6 +445,7 @@ body.mouse #gearBtn{opacity:1;pointer-events:auto}
       <tbody id="bRows"></tbody>
     </table>
   </div>
+  <div class="fids" id="bFids" style="display:none"></div>
   <div class="pgdots" id="bPage"></div>
   <div class="ticker"><span class="tag">NOW</span><span id="bTicker">—</span></div>
 </div>
@@ -620,13 +642,79 @@ function tickClock(){
 }
 setInterval(tickClock, 1000); tickClock();
 
+/* ============================ airport filter (v3.4.205) ============================
+   /board?airport=KDFW (or DFW) shows only the aircraft arriving at or
+   departing from that airport (&show=arrivals or &show=departures for one
+   side); /api/live?airport= marks them. In the list layout it becomes an
+   arrivals and departures screen. */
+const AF = (() => {
+  const q = new URLSearchParams(location.search);
+  const code = (q.get('airport') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
+  const show = ['arrivals', 'departures', 'both'].includes(q.get('show')) ? q.get('show') : 'both';
+  return {code, show};
+})();
+let AF_INFO = null;
+function afOn(){ return !!(AF.code && AF_INFO && AF_INFO.found); }
+function afShow(){ return (afOn() && !AF_INFO.arrivals) ? 'departures' : AF.show; }
+function afKeep(a){
+  const st = a.airport_status;
+  if (!st) return false;
+  const s = afShow();
+  return s === 'both' || (s === 'departures') === (st.state === 'departed');
+}
+function afChip(){
+  let txt = '', bad = false;
+  if (AF.code && AF_INFO && AF_INFO.found === false) { txt = `NO AIRPORT ${AF.code} NEAR THE RECEIVER`; bad = true; }
+  else if (afOn()) txt = `${AF_INFO.code} · ` + ({both: 'ARRIVALS AND DEPARTURES', arrivals: 'ARRIVALS', departures: 'DEPARTURES'})[afShow()];
+  document.querySelectorAll('.hdr .brand').forEach(b => {
+    let c = b.querySelector('.afchip');
+    if (!c) { c = document.createElement('span'); c.className = 'afchip'; b.appendChild(c); }
+    c.textContent = txt;
+    c.classList.toggle('bad', bad);
+    c.style.display = txt ? '' : 'none';
+  });
+}
+function afTime(ts){
+  return ts ? new Date(ts * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '';
+}
+function renderFids(){
+  const rank = {approach: 0, expected: 1};
+  const dist = a => (a.airport_status.distance != null ? a.airport_status.distance : 1e9);
+  const arr = LIVE.filter(a => a.airport_status && a.airport_status.state !== 'departed')
+    .sort((x, y) => (rank[x.airport_status.state] - rank[y.airport_status.state]) || (dist(x) - dist(y)));
+  const dep = LIVE.filter(a => a.airport_status && a.airport_status.state === 'departed')
+    .sort((x, y) => (y.airport_status.at || 0) - (x.airport_status.at || 0));
+  const row = (a, s, cls) => `<div class="r"><span class="cs">${escapeHtml(a.callsign || a.icao)}</span>`
+    + `<span class="ty">${escapeHtml(a.aircraft_type || '')}</span><span class="s ${cls}">${s}</span>`
+    + `<span class="num">${a.airport_status.distance != null ? Math.round(a.airport_status.distance) + ' ' + UNIT : '—'}</span></div>`;
+  const col = (cls, title, list, fn, none) => `<div><h2 class="${cls}">${title}</h2>`
+    + (list.length ? list.slice(0, 9).map(fn).join('') : `<div class="none">${none}</div>`) + `</div>`;
+  const show = afShow();
+  let html = `<div class="ttl">${escapeHtml(AF_INFO.code)}<small>${escapeHtml(AF_INFO.name || '')}</small></div>`;
+  if (show !== 'departures')
+    html += col('a', '↓ Arriving', arr, a => row(a, a.airport_status.state === 'approach' ? 'On approach' : 'Expected',
+                a.airport_status.state === 'approach' ? 'app' : 'exp'), 'None right now');
+  if (show !== 'arrivals')
+    html += col('d', '↑ Departed', dep, a => row(a, escapeHtml([afTime(a.airport_status.at), a.airport_status.runway].filter(Boolean).join(' · ')), 'dep'),
+                'None right now');
+  if (!AF_INFO.arrivals)
+    html += `<div class="note">Arrivals at ${escapeHtml(AF_INFO.code)} can't be predicted yet: this receiver has seen `
+          + `${Number(AF_INFO.landings_30d) || 0} landings there in the last 30 days.</div>`;
+  const el = $('bFids');
+  el.style.gridTemplateColumns = show === 'both' ? '1fr 1fr' : '1fr';
+  el.innerHTML = html;
+}
+
 /* ============================ polling + recovery ============================ */
 const POLL_MS = 5000;
 function pollDelay(){ return Math.min(60000, POLL_MS * Math.pow(2, Math.max(0, FAILURES - 2))); }
 async function poll(){
   try {
-    const j = await getJson('/api/live');
+    const j = await getJson(AF.code ? '/api/live?airport=' + encodeURIComponent(AF.code) : '/api/live');
+    AF_INFO = AF.code ? (j.airport || null) : null;
     LIVE = (j.aircraft || []).filter(a => a && a.icao);
+    if (afOn()) LIVE = LIVE.filter(afKeep);
+    afChip();
     if (j.receiver) { RX = j.receiver; UNIT = (j.receiver.distance_unit || 'mi'); }
     LAST_OK = Date.now();
     FAILURES = 0;
@@ -701,6 +789,9 @@ function isBalloon(a){
 // watchlist label, else PIA (it broadcasts one of the FAA's privacy addresses).
 const PIA_TITLE = "Privacy ICAO Address: under the FAA's privacy program this plane broadcasts a stand-in address, so its registration and owner aren't public.";
 function boardPill(a){
+  const st = afOn() ? a.airport_status : null;
+  if (st) return st.state === 'departed' ? '<span class="pill dep">↑</span>'
+    : `<span class="pill arr${st.state === 'expected' ? ' exp' : ''}">↓</span>`;
   return a.is_military ? `<span class="pill mil">${escapeHtml(a.mil_label || 'MIL')}</span>`
        : a.is_watchlist ? `<span class="pill wl">${escapeHtml(a.watchlist_label || 'WL')}</span>`
        : a.is_pia ? `<span class="pill pia" title="${escapeHtml(PIA_TITLE)}">PIA</span>` : '';
@@ -1618,10 +1709,14 @@ setInterval(() => { bPage++; bTick++; if (MODE === 'board') renderB(); }, B_PAGE
 function renderB(){
   const list = withDistance(LIVE).filter(a => a._dist != null || a.callsign)
     .sort((x, y) => (x._dist ?? 1e9) - (y._dist ?? 1e9));
+  const fids = afOn();
+  document.querySelector('#modeB .tbl').style.display = fids ? 'none' : '';
+  $('bFids').style.display = fids ? '' : 'none';
+  if (fids) { renderFids(); $('bPage').innerHTML = ''; }
   const pages = Math.max(1, Math.ceil(list.length / B_PAGE_SIZE));
   const pg = bPage % pages;
   const rows = list.slice(pg * B_PAGE_SIZE, (pg + 1) * B_PAGE_SIZE);
-  $('bRows').innerHTML = rows.map(a => {
+  if (!fids) $('bRows').innerHTML = rows.map(a => {
     const ph = photoFor(a.icao);
     const phHtml = ph
       ? `<span class="thumb"><img src="${escapeHtml(ph.url)}" alt=""></span>`
@@ -1641,7 +1736,7 @@ function renderB(){
       <td class="num dist">${fmtDist(a._dist)}</td>
       <td>${trendArrow(a.vertical_rate)}</td></tr>`;
   }).join('') || `<tr><td colspan="8" style="color:var(--t3)">listening — no aircraft in range right now</td></tr>`;
-  $('bPage').innerHTML = list.length > B_PAGE_SIZE
+  if (!fids) $('bPage').innerHTML = list.length > B_PAGE_SIZE
     ? `showing ${pg * B_PAGE_SIZE + 1}–${Math.min((pg + 1) * B_PAGE_SIZE, list.length)} of ${list.length} · page <b>${pg + 1}</b>/${pages} · rotates every ${B_PAGE_MS / 1000}s`
     : '';
   // Ticker: live-derived facts, rotating.
@@ -1650,7 +1745,8 @@ function renderB(){
   const hi = list.reduce((m, a) => (a.altitude != null && a.altitude > m._v) ? {_v: a.altitude, a} : m, {_v: 0, a: null});
   const fast = list.reduce((m, a) => (a.speed != null && a.speed > m._v) ? {_v: a.speed, a} : m, {_v: 0, a: null});
   const facts = [
-    `${list.length} aircraft overhead · ${mil} military`,
+    afOn() ? `${list.length} arriving at or departed from ${escapeHtml(AF_INFO.code)}`
+           : `${list.length} aircraft overhead · ${mil} military`,
     far.a ? `furthest: ${escapeHtml(far.a.callsign || far.a.icao)} at ${Math.round(far._d)} ${UNIT}` : null,
     hi.a ? `highest: ${escapeHtml(hi.a.callsign || hi.a.icao)} at ${fmtAltShort(hi._v)}` : null,
     fast.a ? `fastest: ${escapeHtml(fast.a.callsign || fast.a.icao)} at ${Math.round(fast._v)} kt` : null,

@@ -44,6 +44,7 @@ The collector thread polls your local ADS-B receiver every N seconds (default 60
 | `schema_migrations.py` | Versioned schema migrations |
 | `designators.py` | ICAO aircraft type + airline lookup tables |
 | `airport_events.py` | Takeoff, landing and touch-and-go detection from the positions the collector stores, plus the one-time backfill from stored sightings |
+| `airport_traffic.py` | Which aircraft in view are arriving at or departing from one airport (on approach, expected by habit, departed), from the recorded takeoffs and landings and stored positions: the Live airport filter, the airport panel's "Coming in" list and the board's `?airport=` |
 | `airports.py` | Airports near the receiver for the map layer and the takeoff/landing detector, read from `static/airports.json` |
 | `auto_update.py` | Rules and state for automatic updates: when a scheduled run is due and what happened to the last one |
 | `capacity.py` | Disk-capacity metrics and the capacity-alert state machine |

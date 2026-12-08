@@ -46,6 +46,9 @@
     --purple:#a78bfa;  /* violet-400, used for 'security' changelog tag */
     /* PIA (privacy address) mark: ring, label and pill colors. */
     --pia:#a78bfa; --pia-text:#c4b5fd; --pia-bg:rgba(167,139,250,.16); --pia-bdr:rgba(167,139,250,.55);
+    /* v3.4.205: the airport filter's states (arriving violet, as landings are elsewhere;
+       departed cyan, as takeoffs are). */
+    --arr:#a78bfa; --arr-bg:rgba(167,139,250,.16); --dep:#22d3ee; --dep-bg:rgba(34,211,238,.14);
     /* Row striping / shadow / subtle bg tints */
     --row-stripe:rgba(255,255,255,0.02);
     --shadow:0 4px 14px rgba(0,0,0,0.4);
@@ -72,6 +75,7 @@
     --code-accent:#b45309;  /* amber-700, contrasts on light card bg */
     --purple:#7c3aed;  /* violet-600, contrast on light */
     --pia:#7c3aed; --pia-text:#6d28d9; --pia-bg:rgba(124,58,237,.10); --pia-bdr:rgba(124,58,237,.45);
+    --arr:#6d28d9; --arr-bg:rgba(124,58,237,.10); --dep:#0e7490; --dep-bg:rgba(14,116,144,.10);
     --row-stripe:rgba(0,0,0,0.025);
     --shadow:0 2px 8px rgba(0,0,0,0.08);
     --font:'Outfit',sans-serif; --mono:'JetBrains Mono',monospace;

@@ -1,4 +1,4 @@
-# Version: 3.4.204
+# Version: 3.4.205
 """
 collector.py — ADS-B data fetcher and classifier.
 

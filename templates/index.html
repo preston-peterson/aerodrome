@@ -1,4 +1,4 @@
-<!-- Version: 3.4.204 -->
+<!-- Version: 3.4.205 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -665,6 +665,12 @@
             display:block; background:var(--pia-bg);
             color:var(--pia-text); border:1px solid var(--pia-bdr);
         }
+        /* v3.4.205: with the airport filter on, every plane it shows is labeled
+           with its state (its ring, if any, stays). */
+        .radar-marker.apt .rm-label { display:block; }
+        .radar-marker.apt-approach .rm-label { background:var(--arr-bg); color:var(--arr); border:1px solid var(--arr); }
+        .radar-marker.apt-expected .rm-label { background:var(--bg1); color:var(--arr); border:1px dashed var(--arr); }
+        .radar-marker.apt-departed .rm-label { background:var(--dep-bg); color:var(--dep); border:1px solid var(--dep); }
         .radar-marker.selected .rm-glyph { filter:drop-shadow(0 0 4px var(--cyan)); }
         .radar-marker.selected .rm-label { display:block; }
         /* Selected aircraft — matches the mockup: a static thin ring plus a
@@ -738,6 +744,13 @@
         .ro-airport .ap-k { display:block; font-size:10px; color:var(--t3); text-transform:uppercase;
             letter-spacing:.05em; margin-bottom:3px; }
         .ro-airport .ap-today { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+        .ro-airport .ap-seg { display:flex; width:max-content; }
+        .ro-airport .ap-coming { display:flex; flex-direction:column; gap:2px; }
+        .ro-airport .ap-coming .ci { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%;
+            border:0; background:transparent; color:var(--t2); font:inherit; font-size:12px; padding:3px 4px;
+            border-radius:5px; cursor:pointer; text-align:left; }
+        .ro-airport .ap-coming .ci:hover { background:var(--bg2); }
+        .ro-airport .ap-coming .ci .m { color:var(--t3); font-family:var(--mono); font-size:11px; white-space:nowrap; }
         .ro-airport .ap-today .c { background:var(--bg2); border:1px solid var(--bdr); border-radius:6px; padding:6px 7px; min-width:0; }
         .ro-airport .ap-today .c .k { display:block; font-size:10.5px; color:var(--t3); white-space:nowrap; }
         .ro-airport .ap-today .c .v { display:block; font-size:15px; font-weight:600; color:var(--t1); margin-top:1px; }
@@ -1880,6 +1893,55 @@
         .tab-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
         .tab-actions .stats-bar { margin-bottom: 0; }
 
+        /* v3.4.205: the Live tab's airport filter — an airport box, Arrivals /
+           Departures / Both, and how many aircraft it hides. */
+        .apt-filter { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+        .apt-filter [hidden], .af-notice[hidden] { display:none !important; }
+        .af-box { position:relative; display:inline-flex; align-items:center; gap:6px; background:var(--bg1);
+            border:1px solid var(--bdr); border-radius:7px; padding:3px 4px 3px 9px; }
+        .af-box.on { border-color:var(--cyan); }
+        .af-box.bad { border-color:var(--red); }
+        .af-box .af-lbl { color:var(--t3); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; }
+        .af-box input { width:6.2em; background:transparent; border:0; outline:0; color:var(--t1);
+            font-family:var(--mono); font-size:12.5px; font-weight:600; text-transform:uppercase; padding:2px 0; }
+        .af-box input::placeholder { color:var(--t3); font-weight:400; text-transform:none; }
+        .af-box .af-x { border:0; background:transparent; color:var(--t3); cursor:pointer; font-size:13px; padding:0 4px; }
+        .af-box .af-x:hover { color:var(--t1); }
+        .af-sugg { position:absolute; left:-1px; top:calc(100% + 4px); z-index:1200; width:min(440px, 86vw);
+            background:var(--bg1); border:1px solid var(--bdr); border-radius:8px; overflow:hidden;
+            box-shadow:0 8px 30px rgba(0,0,0,.35); max-height:320px; overflow-y:auto; }
+        .af-sugg .it { display:grid; grid-template-columns:3.6em 1fr auto; gap:8px; padding:7px 10px; width:100%;
+            border:0; border-top:1px solid var(--bdr); background:transparent; color:var(--t1); text-align:left;
+            font:inherit; font-size:12.5px; cursor:pointer; align-items:baseline; }
+        .af-sugg .it:first-child { border-top:0; }
+        .af-sugg .it:hover, .af-sugg .it.hl { background:var(--bg2); }
+        .af-sugg .it .c { font-family:var(--mono); font-weight:600; }
+        .af-sugg .it .n { color:var(--t2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .af-sugg .it .q { color:var(--t3); font-size:11px; white-space:nowrap; }
+        .af-sugg .it .q.lo { color:var(--amber-text); }
+        .af-sugg .none { padding:8px 10px; color:var(--t3); font-size:12px; }
+        .af-seg { display:inline-flex; border:1px solid var(--bdr); border-radius:7px; overflow:hidden; }
+        .af-seg button { border:0; border-left:1px solid var(--bdr); background:transparent; color:var(--t2);
+            font:inherit; font-size:12px; padding:4px 10px; cursor:pointer; }
+        .af-seg button:first-child { border-left:0; }
+        .af-seg button.on { background:var(--bg3); color:var(--t1); }
+        .af-seg button:disabled { color:var(--t3); text-decoration:line-through; cursor:not-allowed; }
+        .af-hidden { color:var(--t3); font-size:12px; }
+        .af-hidden button { border:0; background:transparent; color:var(--cyan); font:inherit; cursor:pointer; padding:0 0 0 6px; }
+        .af-notice { margin:-2px 0 10px; font-size:12.5px; color:var(--t2); background:var(--bg2); border:1px solid var(--bdr);
+            border-left:3px solid var(--amber); border-radius:6px; padding:7px 10px; max-width:720px; }
+        .af-notice.bad { border-left-color:var(--red); }
+        /* State tags: solid = on approach, dashed = expected, cyan = departed. */
+        .st { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; line-height:1;
+            padding:3px 6px; border-radius:5px; white-space:nowrap; }
+        .st.app { background:var(--arr-bg); color:var(--arr); border:1px solid var(--arr); }
+        .st.exp { background:transparent; color:var(--arr); border:1px dashed var(--arr); }
+        .st.dep { background:var(--dep-bg); color:var(--dep); border:1px solid var(--dep); }
+        .st .cs { color:var(--t1); }
+        .af-status { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
+        .af-status .sub { color:var(--t3); font-size:11px; }
+        .af-grp { padding:6px 12px; font-size:10px; color:var(--t3); text-transform:uppercase; letter-spacing:.06em; }
+
         /* Export dropdown */
         .export-wrap { position: relative; }
         .export-menu {
@@ -2381,6 +2443,22 @@
 <div class="panel on" id="p-live">
     <div class="tab-actions">
         <div class="stats-bar" id="liveStats"></div>
+        <!-- v3.4.205: show only the aircraft arriving at or departing from one airport. -->
+        <div class="apt-filter" id="aptFilter">
+            <div class="af-box" id="afBox">
+                <span class="af-lbl">Airport</span>
+                <input id="afInput" type="text" maxlength="7" autocomplete="off" spellcheck="false"
+                       placeholder="code" aria-label="Show only one airport's arrivals and departures">
+                <button type="button" class="af-x" id="afClear" title="Show all aircraft" aria-label="Clear the airport filter" hidden>✕</button>
+                <div class="af-sugg" id="afSugg" hidden></div>
+            </div>
+            <div class="af-seg" id="afSeg" role="group" aria-label="Which traffic" hidden>
+                <button type="button" data-show="arrivals">Arrivals</button>
+                <button type="button" data-show="departures">Departures</button>
+                <button type="button" data-show="both">Both</button>
+            </div>
+            <span class="af-hidden" id="afHidden" hidden></span>
+        </div>
         <div class="live-view-controls" style="margin-left:auto">
             <!-- v3.5.0 (radar): on phones the split is too tight, so a
                  segmented List/Map toggle picks one pane. Hidden on desktop
@@ -2397,6 +2475,7 @@
             </div>
         </div>
     </div>
+    <div class="af-notice" id="afNotice" hidden></div>
     <!-- v3.5.0 (radar): Live tab is a responsive split — aircraft list +
          live map. Desktop shows both with a collapse arrow to hand the full
          width to the map; phone shows one pane via the toggle above. The
@@ -2407,7 +2486,7 @@
                 <span class="sortable col-icao" data-c="icao" onclick="srt('live','icao')">ICAO<span class="arr"></span></span>
                 <span class="sortable col-callsign" data-c="callsign" onclick="srt('live','callsign')">Callsign<span class="arr"></span></span>
                 <span class="sortable col-type" data-c="aircraft_type" onclick="srt('live','aircraft_type')">Type<span class="arr"></span></span>
-                <span class="sortable col-desc" data-c="type_desc" onclick="srt('live','type_desc')">Description<span class="arr"></span></span>
+                <span class="sortable col-desc" data-c="type_desc" onclick="srt('live','type_desc')"><span id="liveDescLbl">Description</span><span class="arr"></span></span>
                 <span class="sortable num col-speed" data-c="speed" onclick="srt('live','speed')">Speed<span class="arr"></span></span>
                 <span class="sortable num col-altitude" data-c="altitude" onclick="srt('live','altitude')">Altitude<span class="arr"></span></span>
                 <span class="sortable num col-distance" data-c="distance" onclick="srt('live','distance')">Distance<span class="arr"></span></span>
@@ -3382,16 +3461,30 @@ function render(tab) {
     let bid = {live:'bLive',watchlist:'bWatch',military:'bMil'}[tab];
     let tbody = document.getElementById(bid);
 
-    // Live tab is flat (no grouping)
+    // Live tab is flat (no grouping), except that the airport filter groups
+    // its aircraft into Arriving and Departed (v3.4.205).
     if (tab==='live') {
+        const af = aptFilterOn();
+        if(af) data = liveShown();
         if(!data.length){
+            if(af){
+                tbody.innerHTML = `<div class="empty"><div class="empty-icon">🛬</div>No aircraft arriving at or departing from ${escapeHtml(D.aptInfo.code)} right now</div>`;
+                return;
+            }
             // v2.59.1: Live now uses .row-card-list, so empty-state
             // emits a div-based placeholder (not <tr><td colspan>).
             tbody.innerHTML = `<div class="empty"><div class="empty-icon">📡</div>No aircraft detected right now</div>`;
             return;
         }
         let sorted=[...data].sort((a,b)=>cmp(a,b,s.col)*s.dir);
+        if(af) sorted.sort((a,b)=>(AF_RANK[a.airport_status.state] ?? 3) - (AF_RANK[b.airport_status.state] ?? 3));
+        let group = '';
         tbody.innerHTML = sorted.map(ac=>{
+            let head = '';
+            if(af){
+                const g = ac.airport_status.state === 'departed' ? 'Departed' : 'Arriving';
+                if(g !== group){ group = g; head = `<div class="af-grp">${g}</div>`; }
+            }
             let milColor = ac.mil_color || null;
             let milLabel = ac.mil_label || null;
             let rc = milColor ? 'row-sp' : '';
@@ -3419,11 +3512,11 @@ function render(tab) {
             // .row-card.live-grid, span children for each cell.
             // Includes the +Add-Watchlist cell as the rightmost
             // column (matching the previous addWlCell() position).
-            return `<div class="row-card live-grid ${rc}" style="${bclr}" data-icao="${escapeHtml(ac.icao||'')}">
+            return head + `<div class="row-card live-grid ${rc}" style="${bclr}" data-icao="${escapeHtml(ac.icao||'')}">
                 <span class="cell-icao col-icao">${aircraftLink(ac.icao)}${lbl}</span>
                 <span class="col-callsign">${escapeHtml(ac.callsign||'—')}</span>
                 <span class="col-type">${escapeHtml(ac.aircraft_type||'—')}</span>
-                <span class="cell-desc col-desc">${escapeHtml(ac.type_desc||'—')}</span>
+                <span class="cell-desc col-desc">${af ? _afStatusHtml(ac) : escapeHtml(ac.type_desc||'—')}</span>
                 <span class="c-num col-speed">${fmtSpd(ac.speed)}</span>
                 <span class="c-num col-altitude">${fmtAlt(ac.altitude)}</span>
                 <span class="c-num col-distance">${fmtDist(ac.distance)}</span>
@@ -3603,17 +3696,175 @@ function _noteLiveTrouble(trouble){
     _liveTrouble = trouble;
     return changed;
 }
+// =========================================================================
+// v3.4.205 — the airport filter: only the aircraft arriving at or departing
+// from one airport, on the list and the map (and their trails). /api/live
+// ?airport= marks each one (`airport_status`: approach / expected / departed,
+// from the takeoffs and landings this receiver recorded); D.live keeps every
+// aircraft (watchlist alerts, emergencies and the counts use it) and
+// liveShown() is what the list and the map draw.
+// =========================================================================
+const AF_KEY = 'aerodrome.live_airport';
+const aptFilter = {code: '', show: 'both'};
+let _afOptions = null, _afOptionsAt = 0;
+try{
+    const saved = JSON.parse(sessionStorage.getItem(AF_KEY) || 'null');
+    if(saved && /^[A-Z0-9]{2,7}$/.test(saved.code || '')){
+        aptFilter.code = saved.code;
+        if(['arrivals', 'departures', 'both'].includes(saved.show)) aptFilter.show = saved.show;
+    }
+}catch(e){}
+function aptFilterOn(){ return !!(aptFilter.code && D.aptInfo && D.aptInfo.found); }
+function _afShow(){
+    // Where arrivals can't be predicted, only departures are shown.
+    return (D.aptInfo && D.aptInfo.found && !D.aptInfo.arrivals) ? 'departures' : aptFilter.show;
+}
+function _afMatch(ac){
+    const st = ac.airport_status;
+    if(!st) return false;
+    const show = _afShow();
+    return show === 'both' || (show === 'departures') === (st.state === 'departed');
+}
+function liveShown(){ return aptFilterOn() ? (D.live || []).filter(_afMatch) : (D.live || []); }
+function setAirportFilter(code, show){
+    aptFilter.code = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
+    if(show) aptFilter.show = show;
+    if(!aptFilter.code) D.aptInfo = null;
+    try{
+        if(aptFilter.code) sessionStorage.setItem(AF_KEY, JSON.stringify(aptFilter));
+        else sessionStorage.removeItem(AF_KEY);
+    }catch(e){}
+    _afCloseSugg();
+    _afPaint();
+    _fetchLiveOnce();
+    if(_radar.airports) _radar.airports.redraw();
+    if(_radar.selectedAirport) _radarLoadAirport(_radar.selectedAirport);
+}
+function _afPaint(){
+    const box = document.getElementById('afBox');
+    if(!box) return;
+    const inp = document.getElementById('afInput');
+    const info = D.aptInfo;
+    const on = aptFilterOn();
+    const bad = !!(aptFilter.code && info && info.found === false);
+    // The code it found (KDFW for a typed DFW) once the server has answered.
+    if(inp && document.activeElement !== inp) inp.value = on ? info.code : aptFilter.code;
+    box.classList.toggle('on', on);
+    box.classList.toggle('bad', bad);
+    document.getElementById('afClear').hidden = !aptFilter.code;
+    const seg = document.getElementById('afSeg');
+    seg.hidden = !on;
+    const show = _afShow();
+    seg.querySelectorAll('button').forEach(b => {
+        const m = b.dataset.show;
+        b.disabled = on && !info.arrivals && m !== 'departures';
+        b.classList.toggle('on', on && m === show);
+    });
+    const hid = document.getElementById('afHidden');
+    const total = (D.live || []).length, shown = liveShown().length;
+    hid.hidden = !on;
+    if(on) hid.innerHTML = `${(total - shown).toLocaleString()} hidden<button type="button" onclick="setAirportFilter('')">Show all</button>`;
+    const note = document.getElementById('afNotice');
+    let msg = '';
+    if(bad) msg = `No airport ${escapeHtml(aptFilter.code)} near your receiver. Showing all aircraft.`;
+    else if(on && info.error) msg = `Couldn’t read the takeoffs and landings for ${escapeHtml(info.code)} just now.`;
+    else if(on && !info.arrivals)
+        msg = `Arrivals at ${escapeHtml(info.code)} can’t be predicted yet: this receiver has seen `
+            + `${Number(info.landings_30d) || 0} landing${info.landings_30d === 1 ? '' : 's'} there in the last 30 days `
+            + `(it takes about ${Number(info.min_landings) || 0}). Departures are shown as they happen.`;
+    note.hidden = !msg;
+    note.classList.toggle('bad', bad);
+    note.innerHTML = msg;
+    const lbl = document.getElementById('liveDescLbl');
+    if(lbl) lbl.textContent = on ? info.code : 'Description';
+    // The filtered airport is highlighted on the map, as an opened one is.
+    const hl = on ? info.code : '';
+    if(hl !== _afHl){ _afHl = hl; if(_radar.airports) _radar.airports.redraw(); }
+}
+let _afHl = '';
+function _afStatusHtml(ac){
+    const st = ac.airport_status || {};
+    const dist = st.distance != null ? fmtDist(st.distance) : '';
+    if(st.state === 'departed'){
+        const when = st.at ? formatTime(st.at) : '';
+        const sub = [st.runway ? 'runway ' + escapeHtml(st.runway) : '', dist ? dist + ' away' : ''].filter(Boolean).join(' · ');
+        return `<span class="af-status"><span class="st dep">↑ Departed ${escapeHtml(when)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>`;
+    }
+    const app = st.state === 'approach';
+    const tip = app ? 'Lined up and descending toward the airport.'
+        : 'This flight usually lands here at about this time, and it’s heading this way.';
+    return `<span class="af-status" title="${tip}"><span class="st ${app ? 'app' : 'exp'}">↓ ${app ? 'On approach' : 'Expected'}</span>`
+        + (dist ? `<span class="sub">${dist} out</span>` : '') + `</span>`;
+}
+const AF_RANK = {approach: 0, expected: 1, departed: 2};
+function _afOpenSugg(){
+    const box = document.getElementById('afSugg');
+    if(!box) return;
+    const now = Date.now();
+    if(!_afOptions || now - _afOptionsAt > 60000){
+        _afOptionsAt = now;
+        fetch('/api/live/airports').then(r => r.ok ? r.json() : null)
+            .then(j => { _afOptions = (j && j.airports) || []; _afRenderSugg(); })
+            .catch(() => { _afOptions = _afOptions || []; _afRenderSugg(); });
+    }
+    box.hidden = false;
+    _afRenderSugg();
+}
+function _afCloseSugg(){ const b = document.getElementById('afSugg'); if(b) b.hidden = true; }
+function _afRenderSugg(){
+    const box = document.getElementById('afSugg');
+    if(!box || box.hidden) return;
+    if(!_afOptions){ box.innerHTML = '<div class="none">Loading…</div>'; return; }
+    const q = (document.getElementById('afInput').value || '').trim().toUpperCase();
+    const list = _afOptions.filter(a => !q || a.code.startsWith(q) || (a.iata || '').startsWith(q)
+        || (a.name || '').toUpperCase().includes(q) || (a.city || '').toUpperCase().includes(q)).slice(0, 10);
+    if(!list.length){
+        box.innerHTML = `<div class="none">${q ? 'No airport with recorded takeoffs or landings matches. Press Enter to try the code anyway.'
+                                              : 'No takeoffs or landings recorded in the last 30 days yet.'}</div>`;
+        return;
+    }
+    box.innerHTML = list.map((a, i) => `<button type="button" class="it${i === 0 && q ? ' hl' : ''}" data-code="${escapeHtml(a.code)}">`
+        + `<span class="c">${escapeHtml(a.code)}</span><span class="n">${escapeHtml(a.name || '')}${a.iata ? ' · ' + escapeHtml(a.iata) : ''}</span>`
+        + (a.arrivals ? `<span class="q">${Number(a.landings).toLocaleString()} landings seen in 30 days</span>`
+                      : `<span class="q lo">${Number(a.landings).toLocaleString()} landings · departures only</span>`)
+        + `</button>`).join('');
+    box.querySelectorAll('.it[data-code]').forEach(b =>
+        b.addEventListener('mousedown', e => { e.preventDefault(); setAirportFilter(b.dataset.code); }));
+}
+function _afInit(){
+    const inp = document.getElementById('afInput');
+    if(!inp) return;
+    inp.addEventListener('focus', _afOpenSugg);
+    inp.addEventListener('input', () => { if(document.getElementById('afSugg').hidden) _afOpenSugg(); else _afRenderSugg(); });
+    inp.addEventListener('blur', () => setTimeout(() => { _afCloseSugg(); _afPaint(); }, 120));
+    inp.addEventListener('keydown', e => {
+        if(e.key === 'Enter'){
+            const hl = document.querySelector('#afSugg:not([hidden]) .it.hl');
+            setAirportFilter(hl ? hl.dataset.code : inp.value);
+            inp.blur();
+        } else if(e.key === 'Escape'){ _afCloseSugg(); inp.value = aptFilter.code; inp.blur(); }
+    });
+    document.getElementById('afClear').addEventListener('click', () => setAirportFilter(''));
+    document.querySelectorAll('#afSeg button').forEach(b =>
+        b.addEventListener('click', () => setAirportFilter(aptFilter.code, b.dataset.show)));
+    _afPaint();
+}
 async function _fetchLiveOnce(){
     try{
-        const liveJ = await getJsonWithin('/api/live', POLL_LIMIT_MS);
+        const url = aptFilter.code ? `/api/live?airport=${encodeURIComponent(aptFilter.code)}` : '/api/live';
+        const liveJ = await getJsonWithin(url, POLL_LIMIT_MS);
         D.live=liveJ.aircraft||[];
+        D.aptInfo = aptFilter.code ? (liveJ.airport || null) : null;
         // v3.5.0 (radar, increment C): the set of hexes being received RIGHT
         // NOW, shared across tabs so Watchlist/Military/Search rows + the
         // detail page can show a "● Live" chip. Uppercased for safe matching
         // against the DB-stored (uppercase) icaos on those rows.
         _liveHexSet = new Set((D.live||[]).map(a => (a.icao||'').toUpperCase()));
         document.getElementById('cLive').textContent=D.live.length;
-        document.getElementById('liveStats').textContent=`${D.live.length.toLocaleString()} aircraft currently visible`;
+        document.getElementById('liveStats').textContent = aptFilterOn()
+            ? `${liveShown().length.toLocaleString()} of ${D.live.length.toLocaleString()} aircraft`
+            : `${D.live.length.toLocaleString()} aircraft currently visible`;
+        _afPaint();
         applyTabEmergencyState('live', 'cLive', document.getElementById('liveStats'));
         document.getElementById('ts').textContent=fmtTime(liveJ.last_updated);
         render('live');
@@ -4104,12 +4355,16 @@ function _radarBuildIcon(ac){
     // Whole degrees: no one can see less on a marker this size, and most small
     // heading changes then leave the icon as it was (see _radarSetIcon).
     const rot = ((!typeSvg && (isHeli || isBalloon)) || track == null) ? 0 : Math.round(track);
+    // v3.4.205: with the airport filter on, the label is the plane's state.
+    const ast = aptFilterOn() ? ac.airport_status : null;
     const cls = 'radar-marker' + (isMil ? ' mil' : '') + (isWl ? ' wl' : '') + (isPia ? ' pia' : '')
+        + (ast ? ' apt apt-' + ast.state : '')
         + (radarLabelsMode() === 'all' ? ' labeled' : '')
         + (ac.icao === _radar.selectedIcao ? ' selected' : '');
     // Label: military, watchlist and PIA show their pill label (always visible
     // via CSS); everyone else gets the callsign (visible on hover/selected only).
-    const label = isMil ? (ac.mil_label || 'MIL')
+    const label = ast ? (ast.state === 'departed' ? '↑ ' : '↓ ') + (ac.callsign || ac.icao || '')
+        : isMil ? (ac.mil_label || 'MIL')
         : isWl ? (ac.watchlist_label || 'WL')
         : isPia ? 'PIA'
         : (ac.callsign || ac.icao || '');
@@ -4166,7 +4421,7 @@ function radarSync(liveJ){
     if(!_radar.map) return;                        // still couldn't init
     if(haveRx && !_radar.receiverMarker) _radarDrawReceiver(receiver);
 
-    const live = (D.live || []);
+    const live = liveShown();
     const seen = {};
     let withPos = 0;
     const bounds = [];
@@ -4235,7 +4490,9 @@ function radarSync(liveJ){
     // Keep an open details overlay live: refresh its telemetry from the
     // fresh data, and extend the selected aircraft's trail with the new fix.
     if(_radar.selectedIcao){
-        const sel = live.find(a => a.icao === _radar.selectedIcao);
+        // Every aircraft, not just the shown ones: one the airport filter hides
+        // is still being received.
+        const sel = (D.live || []).find(a => a.icao === _radar.selectedIcao);
         const note = document.getElementById('roNote');
         if(sel){
             // Back in range (a one-poll dropout is common): clear the note.
@@ -4441,13 +4698,31 @@ function _radarRenderAirport(j){
         ? `Still filling in from your stored history (${Number(fill.pct) || 0}%).`
         : (j.per_day > 0 ? `Your receiver sees about ${Number(j.per_day)} takeoffs and landings a day here.`
                          : 'Your receiver hasn’t seen takeoffs or landings here yet: low traffic may be out of its view.');
-    box.innerHTML = head + links + today
+    // v3.4.205: show only this airport's traffic, and what's coming in.
+    const fOn = aptFilterOn() && D.aptInfo.code === j.code;
+    const segs = [['arrivals', 'Arrivals'], ['departures', 'Departures'], ['both', 'Both']].map(([m, w]) =>
+        `<button type="button" data-show="${m}" class="${fOn && _afShow() === m ? 'on' : ''}"${!j.arrivals && m !== 'departures'
+            ? ' disabled title="Arrivals can’t be predicted here yet"' : ''}>${w}</button>`).join('');
+    const filt = `<div><span class="ap-k">Show only its traffic</span><div class="af-seg ap-seg">${segs}</div></div>`;
+    const coming = (j.coming_in || []).map(c => {
+        const app = c.state === 'approach';
+        return `<button type="button" class="ci" data-icao="${escapeHtml(c.icao || '')}">`
+            + `<span class="st ${app ? 'app' : 'exp'}">↓ <span class="cs">${escapeHtml(c.callsign || c.icao || '')}</span></span>`
+            + `<span class="m">${[c.distance != null ? fmtDist(c.distance) : '', c.altitude != null ? fmtAlt(c.altitude) : ''].filter(Boolean).join(' · ')}</span></button>`;
+    }).join('');
+    const comingIn = j.arrivals == null ? ''
+        : `<div><span class="ap-k">Coming in</span>` + (!j.arrivals
+            ? `<div class="ap-none">Arrivals can’t be predicted here yet: ${Number(j.landings_30d) || 0} landings seen in the last 30 days.</div>`
+            : coming ? `<div class="ap-coming">${coming}</div>` : '<div class="ap-none">None right now</div>') + `</div>`;
+    box.innerHTML = head + links + filt + comingIn + today
         + `<div><span class="ap-k">Runways in use</span><div class="ap-flow">${flow}</div></div>`
         + `<div><span class="ap-k">Latest</span>${moves ? `<div class="ap-moves">${moves}</div>` : '<div class="ap-none">None seen yet</div>'}</div>`
         + `<div><span class="ap-k">Today’s visitors</span><div class="ap-visit">${visitors}</div></div>`
         + `<div class="ap-cover">${escapeHtml(cover)}</div>`;
-    box.querySelectorAll('.ap-moves .m[data-icao]').forEach(b =>
+    box.querySelectorAll('.ap-moves .m[data-icao], .ap-coming .ci[data-icao]').forEach(b =>
         b.addEventListener('click', () => { if(b.dataset.icao) _radarOpenFromAirport(b.dataset.icao); }));
+    box.querySelectorAll('.ap-seg button[data-show]').forEach(b =>
+        b.addEventListener('click', () => setAirportFilter(j.code, b.dataset.show)));
 }
 
 function closeRadarOverlay(){
@@ -5054,7 +5329,7 @@ function _radarSeedAllTrails(){
             // have since left range), so without this filter their trails flash
             // on at toggle and only vanish on the next poll's prune.
             const liveSet = {};
-            (D.live || []).forEach(a => { if(a && a.icao) liveSet[a.icao] = true; });
+            liveShown().forEach(a => { if(a && a.icao) liveSet[a.icao] = true; });
             Object.keys(j.trails).forEach(ic => {
                 if(ic === sel) return;            // its dedicated track covers it
                 if(!liveSet[ic]) return;          // not currently received — skip
@@ -5141,7 +5416,8 @@ function _radarAirportsInit(){
     if(!_radar.map || _radar.airports || !window.AerodromeAirports) return;
     _radar.airports = AerodromeAirports.attach(_radar.map, {
         isDark: () => _radarTheme() === 'dark', choice: radarAirportsChoice,
-        onSelect: code => openAirportOverlay(code), selected: () => _radar.selectedAirport});
+        onSelect: code => openAirportOverlay(code),
+        selected: () => _radar.selectedAirport || (aptFilterOn() ? D.aptInfo.code : null)});
     _radar.airportsPanel = AerodromeAirports.panel(_radar.map, {
         choice: radarAirportsChoice,
         onChange: c => { AerodromeAirports.save(RADAR_AIRPORTS_KEY, c); _radarAirportsSync(); }});
@@ -8110,7 +8386,7 @@ async function doExport(tab, mode) {
 function exportLive() {
     const distHeader = `distance_${distUnit}`;
     const headers = ['icao', 'callsign', 'aircraft_type', 'type_desc', 'speed_kt', 'altitude_ft', 'lat', 'lon', distHeader, 'seen_at_utc'];
-    const rows = D.live.map(ac => [
+    const rows = liveShown().map(ac => [
         ac.icao, ac.callsign, ac.aircraft_type, ac.type_desc,
         ac.speed, ac.altitude, ac.lat, ac.lon,
         ac.distance != null ? ac.distance : '',
@@ -8344,6 +8620,7 @@ async function refresh(){
     refreshTails();
 }
 // Load UI config + watchlist state first so buttons render with correct state on first paint
+_afInit();
 Promise.all([loadUiConfig(), loadWLChips()]).then(()=>{
     // v3.5.0 (radar C): handle a #radar?focus=HEX deep-link once the first
     // data load has populated D.live (e.g. arriving from the detail page).
