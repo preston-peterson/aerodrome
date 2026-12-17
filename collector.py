@@ -1,4 +1,4 @@
-# Version: 3.4.205
+# Version: 3.4.206
 """
 collector.py — ADS-B data fetcher and classifier.
 
@@ -30,6 +30,7 @@ from distance import haversine as _dist_haversine
 from type_classes import PISTON_TYPES, TURBOPROP_TYPES
 # v3.4.138: the shared hex→tail resolver queue. Imports nothing from this
 # module at load time (its worker imports collector lazily), so no cycle.
+import aircraft_age
 import airport_events
 import hexdb_resolver
 # v3.4.150: the feeder's port is moved by Aerodrome's system helper.
@@ -4071,6 +4072,9 @@ def normalize(raw: Dict) -> Dict:
         # v3.4.179: from the receiver's aircraft database; '' when it has none.
         "registration": feed_registration(raw),
         "feed_owner": feed_owner(raw),
+        # v3.4.206: the year it was built (the FAA registry's for a US plane,
+        # else the feed's `year`); None when neither knows, and for a PIA.
+        "year_built": aircraft_age.build_year(clean_icao_hex(raw.get("hex")), raw.get("year")),
     }
 
 
@@ -4695,16 +4699,19 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
             # v3.4.179: the feed's registration fills the column only while
             # it's empty (hexdb's resolver writes it otherwise); the feed's
             # owner follows the feed. Both are NULL when the feed has none.
+            # v3.4.206: the build year follows the same rule as the owner.
             conn.execute("""
                 INSERT INTO seen_aircraft (
                     icao, first_seen_at, first_callsign, first_aircraft_type,
                     last_callsign, aircraft_type, aircraft_type_desc, operator, country,
                     last_lat, last_lon, last_distance, last_seen_at, sighting_count,
-                    fts_dirty, category, best_track_seconds, registration, feed_owner
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)
+                    fts_dirty, category, best_track_seconds, registration, feed_owner,
+                    year_built
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
                 ON CONFLICT(icao) DO UPDATE SET
                     registration = COALESCE(NULLIF(registration, ''), excluded.registration),
                     feed_owner = COALESCE(excluded.feed_owner, feed_owner),
+                    year_built = COALESCE(excluded.year_built, year_built),
                     last_callsign = COALESCE(NULLIF(excluded.last_callsign, ''), last_callsign),
                     aircraft_type = COALESCE(NULLIF(excluded.aircraft_type, ''), aircraft_type),
                     aircraft_type_desc = COALESCE(NULLIF(excluded.aircraft_type_desc, ''), aircraft_type_desc),
@@ -4736,7 +4743,8 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
             """, (ac["hex"], now, _cs, _atype,
                   _cs, _atype, _adesc, _operator, _country,
                   ac.get("lat"), ac.get("lon"), _distance_km, now, _category,
-                  atd_best_dur, ac["registration"] or None, ac["feed_owner"] or None))
+                  atd_best_dur, ac["registration"] or None, ac["feed_owner"] or None,
+                  ac.get("year_built")))
 
             # Update all-time records (Wave 3). Each check is a single SELECT and
             # an UPDATE only on the rare case of a new record. No noticeable cost.

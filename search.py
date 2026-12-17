@@ -43,8 +43,10 @@ import time
 from datetime import date, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
+import aircraft_age
 import tzwindow
 from countries import known_countries
+from pia import is_pia
 from designators import AIRCRAFT_TYPES, AIRLINES, aircraft_type_name, airline_name
 
 logger = logging.getLogger(__name__)
@@ -168,6 +170,9 @@ SORTABLE_COLUMNS = {
     # tracked session) falls out of the existing `<col> IS NULL` prefix
     # in the ORDER BY construction, sorting last like every other sort.
     "track_length":   "seen_aircraft.best_track_seconds",
+    # v3.4.206: the year it was built (schema v23). Oldest first on the first
+    # click; unknown years sort last either way (the IS NULL key).
+    "built":          "seen_aircraft.year_built",
 }
 
 # Per-column sensible default direction when the user hasn't specified
@@ -193,6 +198,7 @@ _SORT_DEFAULT_DIR = {
     # ("which aircraft hung around the longest?"). Click-cycle flips
     # to ASC on second click for users who want one-sighting blips.
     "track_length":   "desc",
+    "built":          "asc",
 }
 
 
@@ -1175,7 +1181,8 @@ def execute_search(conn: sqlite3.Connection, parsed: Dict[str, Any],
         seen_aircraft.last_lat, seen_aircraft.last_lon,
         seen_aircraft.last_seen_at, seen_aircraft.sighting_count,
         seen_aircraft.first_seen_at,
-        seen_aircraft.last_distance, seen_aircraft.best_track_seconds
+        seen_aircraft.last_distance, seen_aircraft.best_track_seconds,
+        seen_aircraft.year_built
     """
 
     # Sorting by speed, altitude or squawk has to rank every match by its latest
@@ -1269,7 +1276,10 @@ def execute_search(conn: sqlite3.Connection, parsed: Dict[str, Any],
                 # the client-side last_seen_at − first_seen_at computation
                 # that used to back the Search "Track length" column.
                 "track_length_sec": r[13],
-                "score": r[14],
+                # v3.4.206: the year it was built (None when unknown, and for a
+                # PIA address even if a year was stored before it became one).
+                "year_built": None if is_pia(r[0]) else r[14],
+                "score": r[15],
             })
         _attach_last_state(conn, rows)
         if window:
@@ -1755,7 +1765,7 @@ def detail_for_aircraft(conn: sqlite3.Connection, icao: str) -> Optional[Dict[st
         SELECT icao, first_seen_at, first_callsign, first_aircraft_type,
                registration, last_callsign, aircraft_type, aircraft_type_desc,
                operator, country, last_lat, last_lon, last_seen_at, sighting_count,
-               registered_owner, manufacturer, feed_owner
+               registered_owner, manufacturer, feed_owner, year_built
         FROM seen_aircraft WHERE icao = ?
     """, (icao,)).fetchone()
     if row is None:
@@ -1779,6 +1789,13 @@ def detail_for_aircraft(conn: sqlite3.Connection, icao: str) -> Optional[Dict[st
         "feed_owner": row[16] or "",
     }
     out["owner"], out["registered_to"] = owner_names(row[14], row[16])
+    # v3.4.206: how old it is. `year_built` is the FAA registry's year for a US
+    # plane, else the one stored from the feed; `in_service_since` is the date
+    # its FAA airworthiness certificate was issued (US planes only). Both None
+    # for a PIA address (aircraft_age.py).
+    faa_year, cert = aircraft_age.faa_record(icao)
+    out["year_built"] = faa_year or (None if is_pia(icao) else row[17])
+    out["in_service_since"] = cert
 
     # Sighting history summary from rollup. Cheap — bounded by the
     # number of hourly buckets this aircraft was seen in, typically

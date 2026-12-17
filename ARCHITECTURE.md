@@ -55,6 +55,7 @@ The collector thread polls your local ADS-B receiver every N seconds (default 60
 | `hexdb_resolver.py` | The hexdb.io tail-resolve queue and worker, shared by `server.py` and the collector |
 | `photo_resolver.py` | Aircraft photo lookup, cached in `photo_cache` |
 | `pia.py` | The FAA's Privacy ICAO Addresses, for the PIA mark (generated from the FAA aircraft registry by `scripts/gen_pia.py`) |
+| `aircraft_age.py` | How old a plane is: its build year (the FAA's for a US plane, else the feed's `year`) and a US plane's airworthiness certificate date, read from `faa_years.csv` (generated from the FAA aircraft registry by `scripts/gen_faa_years.py`) |
 | `route_resolver.py` | Callsign to flight-route lookup against adsb.lol's standing data, cached in `route_cache` |
 | `search.py` | Search backend: query parser and SQL builder |
 | `slow_query_log.py` | In-memory ring of slow queries for the diagnostics page |

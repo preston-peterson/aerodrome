@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 # Current schema version. Bump whenever a new migration is added.
 # v2.51.0 introduces schema version 1 (the search-feature schema).
 # Any DB without a schema_version table is implicitly at version 0.
-CURRENT_SCHEMA_VERSION = 22
+CURRENT_SCHEMA_VERSION = 23
 
 
 # A migration is a (target_version, description, callable) tuple.
@@ -1745,6 +1745,27 @@ def _migration_v22_airport_events_by_airport(conn: sqlite3.Connection) -> None:
     logger.info("Migration v22: ensured idx_airport_events_airport exists")
 
 
+def _migration_v23_year_built(conn: sqlite3.Connection) -> None:
+    """v3.4.206: add `seen_aircraft.year_built`, the year the aircraft was built
+    (aircraft_age.py): the FAA registry's for a US-registered plane
+    (faa_years.csv), else the receiver's feed's `year`. Stored so the Search tab
+    can sort by it. The collector writes it on each poll that has one; this
+    fills US aircraft already in the table from faa_years.csv once (a few
+    seconds on a large database). Not FTS-indexed. Idempotent: the ALTER
+    tolerates "duplicate column name" and the fill only touches empty rows.
+    """
+    try:
+        conn.execute("ALTER TABLE seen_aircraft ADD COLUMN year_built INTEGER")
+        logger.info("Migration v23: added seen_aircraft.year_built column")
+    except sqlite3.OperationalError as e:
+        if "duplicate column" not in str(e).lower():
+            raise
+        logger.info("Migration v23: seen_aircraft.year_built already exists (re-run no-op)")
+    import aircraft_age
+    n = aircraft_age.backfill(conn)
+    logger.info(f"Migration v23: filled the build year of {n} US-registered aircraft from faa_years.csv")
+
+
 MIGRATIONS: List[Migration] = [
     (1, "search schema: denormalized columns, indexes, FTS5 + triggers, backfill",
      _migration_v1_search_schema),
@@ -1790,6 +1811,8 @@ MIGRATIONS: List[Migration] = [
      _migration_v21_airport_events),
     (22, "airport_events index by airport, for the Live map's airport panel (v3.4.185)",
      _migration_v22_airport_events_by_airport),
+    (23, "year_built column: the year each aircraft was built, from the FAA registry or the feed (v3.4.206)",
+     _migration_v23_year_built),
 ]
 
 

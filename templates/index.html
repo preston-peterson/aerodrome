@@ -1,4 +1,4 @@
-<!-- Version: 3.4.205 -->
+<!-- Version: 3.4.206 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -810,6 +810,7 @@
         .ro-telemetry .tcell .k { display:block; font-size:10px; color:var(--t3);
             text-transform:uppercase; letter-spacing:.05em; }
         .ro-telemetry .tcell .v { font-size:14px; color:var(--t1); font-weight:600; overflow-wrap:anywhere; }
+        .ro-telemetry .tcell .v .age { color:var(--t3); font-weight:500; }
         /* Emergency squawk chip drops below the value so it can't blow out
            the 2-column telemetry grid. */
         .ro-telemetry .sq-chip { display:block; margin-top:3px; font-size:9px; }
@@ -1039,6 +1040,7 @@
                 90px      /* Callsign */
                 70px      /* Type */
                 minmax(160px, 2fr)   /* Description */
+                50px      /* Built (v3.4.206) */
                 75px      /* Speed */
                 90px      /* Altitude */
                 85px      /* Distance */
@@ -1125,7 +1127,7 @@
 
             .row-card.live-grid, .row-grid-header.live-grid {
                 grid-template-columns:
-                    80px 80px 60px minmax(140px,2fr) 70px 80px 75px 60px 36px;
+                    80px 80px 60px minmax(140px,2fr) 46px 70px 80px 75px 60px 36px;
                 gap: 10px;
             }
             .row-card.live-grid .col-squawk,
@@ -1200,6 +1202,8 @@
             .row-card.live-grid .col-altitude,
             .row-card.live-grid .col-distance,
             .row-card.live-grid .col-squawk,
+            .row-card.live-grid .col-built,
+            .row-grid-header.live-grid .col-built,
             .row-grid-header.live-grid .col-callsign,
             .row-grid-header.live-grid .col-type,
             .row-grid-header.live-grid .col-speed,
@@ -1626,6 +1630,7 @@
                 minmax(140px, 1.2fr)  /* Description */
                 minmax(110px, 0.9fr)  /* Operator (v2.64.0) */
                 minmax(100px, 0.8fr)  /* Country (v2.64.0) */
+                50px       /* Built (v3.4.206) */
                 75px       /* Speed */
                 90px       /* Altitude */
                 75px       /* Distance */
@@ -1830,6 +1835,8 @@
             .search-card .c-tracklength,
             .search-card .c-operator,
             .search-card .c-country,
+            .search-card .c-built,
+            .search-results-header .h-built,
             .search-results-header .h-distance,
             .search-results-header .h-squawk,
             .search-results-header .h-time,
@@ -2487,6 +2494,7 @@
                 <span class="sortable col-callsign" data-c="callsign" onclick="srt('live','callsign')">Callsign<span class="arr"></span></span>
                 <span class="sortable col-type" data-c="aircraft_type" onclick="srt('live','aircraft_type')">Type<span class="arr"></span></span>
                 <span class="sortable col-desc" data-c="type_desc" onclick="srt('live','type_desc')"><span id="liveDescLbl">Description</span><span class="arr"></span></span>
+                <span class="sortable num col-built" data-c="year_built" onclick="srt('live','year_built')" title="The year it was built">Built<span class="arr"></span></span>
                 <span class="sortable num col-speed" data-c="speed" onclick="srt('live','speed')">Speed<span class="arr"></span></span>
                 <span class="sortable num col-altitude" data-c="altitude" onclick="srt('live','altitude')">Altitude<span class="arr"></span></span>
                 <span class="sortable num col-distance" data-c="distance" onclick="srt('live','distance')">Distance<span class="arr"></span></span>
@@ -2740,6 +2748,8 @@
                 <option value="distance:desc">Distance — farthest first</option>
                 <option value="track_length:desc">Track length — longest first</option>
                 <option value="track_length:asc">Track length — shortest first</option>
+                <option value="built:asc">Built — oldest first</option>
+                <option value="built:desc">Built — newest first</option>
                 <option value="altitude:desc">Altitude — highest first</option>
                 <option value="altitude:asc">Altitude — lowest first</option>
                 <option value="speed:desc">Speed — fastest first</option>
@@ -3023,9 +3033,14 @@ function srt(tab, col) {
     let th = p.querySelector(`[data-c="${col}"] .arr`);
     if(th) th.textContent = s.dir===1?'▲':'▼';
 }
+// v3.4.206: a plane's age from its build year, short form ("28 yrs").
+function _ageShort(year){
+    const n = new Date().getFullYear() - Number(year);
+    return n <= 0 ? 'new' : (n === 1 ? '1 yr' : `${n} yrs`);
+}
 function cmp(a,b,col) {
     let va=a[col], vb=b[col];
-    if(['speed','altitude','seen_at','lat','lon','distance'].includes(col)){
+    if(['speed','altitude','seen_at','lat','lon','distance','year_built'].includes(col)){
         // Null/missing values: sorted to the "low" side for most numeric
         // columns (established behavior — a null altitude reads as
         // "unknown, probably position-only"). Distance is the exception:
@@ -3034,7 +3049,9 @@ function cmp(a,b,col) {
         // known-distance planes) rather than cluttering the top. So null
         // distance gets +Infinity; everything else keeps the old
         // -Infinity sentinel.
-        const NULL_SENTINEL = (col === 'distance') ? Infinity : -Infinity;
+        // v3.4.206: an unknown build year sorts after the known ones, as
+        // distance does, so the first click lists the oldest planes first.
+        const NULL_SENTINEL = (col === 'distance' || col === 'year_built') ? Infinity : -Infinity;
         va=(va==null||va==='')?NULL_SENTINEL:parseFloat(va);
         vb=(vb==null||vb==='')?NULL_SENTINEL:parseFloat(vb);
         return va-vb;
@@ -3517,6 +3534,7 @@ function render(tab) {
                 <span class="col-callsign">${escapeHtml(ac.callsign||'—')}</span>
                 <span class="col-type">${escapeHtml(ac.aircraft_type||'—')}</span>
                 <span class="cell-desc col-desc">${af ? _afStatusHtml(ac) : escapeHtml(ac.type_desc||'—')}</span>
+                <span class="c-num col-built">${ac.year_built ? Number(ac.year_built) : '—'}</span>
                 <span class="c-num col-speed">${fmtSpd(ac.speed)}</span>
                 <span class="c-num col-altitude">${fmtAlt(ac.altitude)}</span>
                 <span class="c-num col-distance">${fmtDist(ac.distance)}</span>
@@ -4773,6 +4791,8 @@ function _radarRenderOverlay(ac){
         ['Squawk', fmtSquawk(ac.squawk)],
         ['Distance', fmtDist(ac.distance)],
     ];
+    // v3.4.206: the year it was built and its age, when it's known.
+    if(ac.year_built) cells.push(['Built', `${Number(ac.year_built)} <span class="age">· ${_ageShort(ac.year_built)}</span>`]);
     const tel = document.getElementById('roTelemetry');
     if(tel){
         // Values come from trusted formatters (fmtAlt/fmtSpd/fmtDist return
@@ -5949,6 +5969,8 @@ const _SEARCH_SORT_DEFAULT_DIR = {
     // doesn't have the key). 'desc' matches the per-column default in
     // search.py's _SORT_DEFAULT_DIR — long tracks first.
     track_length:   'desc',
+    // v3.4.206: oldest first (search.py's _SORT_DEFAULT_DIR).
+    built:          'asc',
 };
 
 // Load any persisted sort preference. Wrapped in try/catch because
@@ -6616,6 +6638,7 @@ function _renderSearchResults(json){
                 <span class="h-desc sortable" data-c="type_desc" onclick="srtSearch('type_desc')">Description<span class="arr"></span></span>
                 <span class="h-operator sortable" data-c="operator" onclick="srtSearch('operator')">Operator<span class="arr"></span></span>
                 <span class="h-country sortable" data-c="country" onclick="srtSearch('country')">Country<span class="arr"></span></span>
+                <span class="h-built num sortable" data-c="built" onclick="srtSearch('built')" title="The year it was built">Built<span class="arr"></span></span>
                 <span class="h-speed num sortable" data-c="speed" onclick="srtSearch('speed')">Speed<span class="arr"></span></span>
                 <span class="h-altitude num sortable" data-c="altitude" onclick="srtSearch('altitude')">Altitude<span class="arr"></span></span>
                 <span class="h-distance num sortable" data-c="distance" onclick="srtSearch('distance')">Distance<span class="arr"></span></span>
@@ -6907,6 +6930,7 @@ function _renderFilterChips(){
             speed: 'Speed', altitude: 'Altitude', squawk: 'Squawk',
             distance: 'Distance', seen_at: 'Last seen',
             track_length: 'Track length', sightings: 'Sightings',
+            built: 'Built',
         };
         const colLabel = colLabels[sort.col] || sort.col;
         const dirArrow = (sort.dir === 'asc') ? '↑' : '↓';
@@ -7149,6 +7173,7 @@ function _renderSearchCard(r){
                 ${descCell}
                 ${operatorCell}
                 ${countryCell}
+                ${r.year_built ? `<span class="c-num c-built">${Number(r.year_built)}</span>` : `<span class="c-num c-built dim">—</span>`}
                 ${speedCell}
                 ${altCell}
                 ${distCell}

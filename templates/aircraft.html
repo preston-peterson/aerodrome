@@ -1,4 +1,4 @@
-<!-- Version: 3.4.205 -->
+<!-- Version: 3.4.206 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -170,6 +170,7 @@ body { font-family:var(--font); background:var(--bg0); color:var(--t1); min-heig
    values line up and a long value wraps inside its own column. */
 .owner-line { display:flex; align-items:baseline; }
 .owner-line .owner-label { flex:0 0 9em; }
+.owner-line .owner-name .dim { color:var(--t3); }
 /* v3.4.107: aircraft photo (planespotters thumbnail) beside the header — placement A.
    The identity block grows; the photo sits to the right and stacks below on narrow
    screens. The slot is empty until maybeEnrichPhoto() fills it (thumbnail or a
@@ -884,6 +885,40 @@ function fmtPosition(lat, lon) {
     return `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
 }
 
+// v3.4.206: the Built line. The year it was built and its age; for a US plane
+// the date its FAA airworthiness certificate was issued, which is when it went
+// into service unless it came much later (a used plane brought to the US, a
+// re-issued certificate): then the date is shown as the certificate's and the
+// age counts from the build year. Left out when neither is known.
+function _builtLine(d){
+    const y = Number(d.year_built) || 0;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.in_service_since || '');
+    const cert = m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+    if(!y && !cert) return '';
+    const now = new Date();
+    const day = dt => dt.toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
+    const yrs = n => n < 1 ? 'less than a year' : (n === 1 ? '1 year' : `${n} years`);
+    let since = 0;
+    if(cert){
+        since = now.getFullYear() - cert.getFullYear();
+        if(now.getMonth() < cert.getMonth() || (now.getMonth() === cert.getMonth() && now.getDate() < cert.getDate())) since--;
+    }
+    const old = n => n < 1 ? 'built this year' : `about ${yrs(n)} old`;
+    let text;
+    // "In service since" only when the certificate came with the plane: 74% of FAA
+    // certificates are dated the year it was built or the next, a model-year quirk puts a
+    // few a year before, and later than 2 years is a used plane brought to the US. A
+    // certificate years before the build year is a registry error: state both facts.
+    const gap = cert && y ? cert.getFullYear() - y : 0;
+    if(cert && gap >= -1 && gap <= 2)
+        text = `${y ? `${y} <span class="dim">· ` : '<span class="dim">'}in service since ${escapeHtml(day(cert))} (${yrs(since)})</span>`;
+    else if(cert)
+        text = `${y} <span class="dim">· ${old(now.getFullYear() - y)} · US certificate ${escapeHtml(day(cert))}</span>`;
+    else
+        text = `${y} <span class="dim">· ${old(now.getFullYear() - y)}</span>`;
+    return `<div class="owner-line" id="builtLine"><span class="owner-label">Built</span><span class="owner-name">${text}</span></div>`;
+}
+
 function fmtDateTime(ts) {
     if (!ts) return '—';
     const d = new Date(ts * 1000);
@@ -1076,6 +1111,7 @@ function renderDetail(d) {
         <div class="owner-line" id="registeredLine"${registeredTo ? '' : ' style="display:none"'}>
             <span class="owner-label">Registered to</span><span class="owner-name">${escapeHtml(registeredTo)}</span>
         </div>
+        ${_builtLine(d)}
 
         <div class="owner-line route-line" id="routeLine" style="display:none">
             <span class="owner-label">Route</span><span class="route-val"></span>

@@ -1,4 +1,4 @@
-# Version: 3.4.205
+# Version: 3.4.206
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -39,6 +39,7 @@ from urllib.parse import urlsplit
 # Local — ICAO code → friendly display name lookups for the Stats cards.
 from designators import airline_name, aircraft_type_name
 from pia import is_pia
+import aircraft_age
 # v2.50.13: central DB-connection helper that applies tuning pragmas
 import tzwindow
 from search import owner_names, window_sources
@@ -2721,6 +2722,8 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                     "mil_label": mil_label,
                     "mil_color": mil_color,
                     "is_pia": _annotate_pia({"icao": icao_up}, ac.get("dbFlags"))["is_pia"],
+                    # v3.4.206: the year it was built (FAA registry, else the feed's).
+                    "year_built": aircraft_age.build_year(icao_up, ac.get("year")),
                     "squawk": _normalize_squawk_str(ac.get("squawk")),
                     # v3.5.0 (radar): directional + classification fields the
                     # live map needs at render time. `track` is true ground

@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.205 -->
+<!-- Version: 3.4.206 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -45,13 +45,13 @@ yourself, not the product you'd pitch."
 ![Live tab](docs/screenshot-live.png)
 
 **Live.** What's in the sky right now, refreshed every few seconds: a
-list (ICAO, callsign, type, altitude, speed, distance, with military
-aircraft highlighted, watchlist entries tagged, and planes using the FAA's
-privacy addresses tagged PIA) beside a live radar
-map that draws each aircraft by its type and altitude, with trails, range
+list (ICAO, callsign, type, the year it was built, altitude, speed,
+distance, with military aircraft highlighted, watchlist entries tagged,
+and planes using the FAA's privacy addresses tagged PIA) beside a live
+radar map that draws each aircraft by its type and altitude, with trails, range
 rings, optional weather radar and the airports around you. Click a plane
-for a panel with its owner, route, where it took off, live telemetry and a
-photo. Click an airport's code for its takeoffs and landings today, and
+for a panel with its owner, route, where it took off, how old it is, live
+telemetry and a photo. Click an airport's code for its takeoffs and landings today, and
 from there its own page: a year of takeoffs and landings, its busiest
 hours, runway use and who visits.
 
@@ -473,6 +473,9 @@ Built on top of the work of many others:
 - [planespotters.net](https://www.planespotters.net) — aircraft photos,
   credited to each photographer where they're shown.
 - [OurAirports](https://ourairports.com) — the airport list, runways and radio frequencies (public domain).
+- [FAA aircraft registry](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download)
+  — the FAA's privacy addresses, and each US plane's build year and airworthiness
+  certificate date (US government data; no names are kept).
 - [FAA d-TPP](https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dtpp/) — which US airports have plates
   (US government data); the airport page links to the FAA's own list.
 - [RainViewer](https://www.rainviewer.com) — the optional weather-radar overlay.
