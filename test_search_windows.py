@@ -538,6 +538,29 @@ class TestThroughTheApp(_DbCase):
                     searched = self.api_search(f"today hour:{hour}")
                     self.assertTrue(icaos <= {r["icao"] for r in searched["rows"]}, hour)
 
+    def test_pia_card_drill_and_search_agree(self):
+        """v3.4.207: the "PIA planes today" card, its drill and Search's `pia today`
+        are one set: privacy addresses seen today, not ones seen only on other days."""
+        import pia
+        p_today, p_today2, p_before = (f"{pia._STARTS[i]:06X}" for i in (0, 50, 100))
+        for name in self.TZ_NAMES:
+            with self.subTest(timezone=name or "(system)"):
+                self.reset()
+                self.app_for(name)
+                tz = tzwindow.resolve_tz(self.cfg)
+                now, today, early = self.seed(tz)          # ordinary addresses, some today
+                self.sight(p_today, early)
+                self.sight(p_today2, early - 3 * DAY)       # also seen days ago: counts once
+                self.sight(p_today2, early)
+                self.sight(p_before, early - DAY)          # a privacy address, but not today
+                self.conn.commit()
+                want = {p_today, p_today2}
+                cards = self.endpoint("/api/stats")()["cards"]
+                self.assertEqual(cards["pia_today"], 2)
+                got = self.endpoint("/api/stats/drill")(card="pia_today", value=None, all=False)
+                self.assertEqual({r["icao"] for r in got["rows"]}, want)
+                self.assertEqual({r["icao"] for r in self.api_search("pia today")["rows"]}, want)
+
     def test_half_hour_zone_today_cards_start_at_midnight(self):
         """v3.4.171: in Kolkata the hour holding midnight is half yesterday; the
         Today cards count 00:10 today and not 23:50 yesterday."""

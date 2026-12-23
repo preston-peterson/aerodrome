@@ -1,4 +1,4 @@
-# Version: 3.4.206
+# Version: 3.4.207
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -5700,7 +5700,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
     CARD_GROUPS = [
         ("today",       "Today", [
             "unique_today", "peak_simultaneous", "average_concurrent",
-            "military_today", "watchlist_hits", "first_last_contact"
+            "military_today", "watchlist_hits", "pia_today", "first_last_contact"
         ]),
         # v3.4.184: takeoffs and landings the receiver saw (airport_events.py)
         ("airports",    "Airports", [
@@ -6020,6 +6020,18 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                         "WHERE seen_at >= ?",
                         (start_ts,))
                 result["cards"]["watchlist_hits"] = row[0]["n"] if row else 0
+
+            if card_check("pia_today"):
+                # v3.4.207: aircraft on an FAA privacy address seen today. Nothing
+                # PIA is stored, so it's unique_today's set (the same rollup-or-
+                # edges window Search's `today` uses) checked against the bundled
+                # list in Python: a day's distinct addresses are a few thousand at
+                # most. Equals what Search's `pia today` finds.
+                parts, params = _today_parts(
+                    "SELECT icao FROM sightings_hourly WHERE hour_bucket >= ? AND hour_bucket < ?",
+                    "SELECT icao FROM all_sightings WHERE seen_at >= ? AND seen_at < ?")
+                today_icaos = q(f"SELECT icao FROM ({' UNION '.join(parts)})", params)
+                result["cards"]["pia_today"] = sum(1 for r in today_icaos if is_pia(r["icao"]))
 
             if card_check("first_last_contact"):
                 first = q("SELECT icao, callsign, seen_at FROM all_sightings WHERE seen_at >= ? ORDER BY seen_at ASC LIMIT 1", (start_ts,))
@@ -7456,6 +7468,34 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                             "extra": "peak at " + tzwindow.local_dt(
                                 peak_start, tzwindow.resolve_tz(CONFIG)).strftime("%H:%M"),
                         })
+
+            elif card == "pia_today":
+                # v3.4.207: today's aircraft on an FAA privacy address:
+                # unique_today's list, kept to the bundled list (pia.is_pia),
+                # the same set the card counts and Search's `pia today` finds.
+                raw = q("""
+                    SELECT icao,
+                           MAX(callsign) AS callsign,
+                           MAX(aircraft_type) AS aircraft_type,
+                           MIN(seen_at) AS first_seen,
+                           COUNT(*) AS hits
+                    FROM all_sightings INDEXED BY idx_all_seen_icao
+                    WHERE seen_at >= ?
+                    GROUP BY icao
+                    ORDER BY first_seen ASC, icao
+                """, (start_ts,))
+                for r in raw:
+                    if not is_pia(r["icao"]):
+                        continue
+                    hits = int(r["hits"] or 0)
+                    rows.append({
+                        "icao": r["icao"],
+                        "callsign": (r["callsign"] or "").strip(),
+                        "aircraft_type": r["aircraft_type"] or "",
+                        "metric": hits,
+                        "metric_label": f"{hits:,} hits",
+                        "seen_at": r["first_seen"],
+                    })
 
             elif card == "military_today":
                 # All aircraft flagged as military today. Same shape as

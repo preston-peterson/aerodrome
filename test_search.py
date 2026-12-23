@@ -30,6 +30,7 @@ from search import (
     parse_query, execute_search, detail_for_aircraft,
     _fts_quote, _try_parse_date,
 )
+import pia
 
 
 # ---------------------------------------------------------------------------
@@ -981,6 +982,33 @@ class TestExecutor(unittest.TestCase):
         fields = {f["field"] for f in p["filters"]}
         self.assertEqual(fields, {"military", "watchlist"})
 
+    # PIA (FAA privacy address) parsing
+    def test_parse_pia_token_any_case(self):
+        """'pia' / 'PIA' / 'Pia' parse as the boolean privacy-address filter."""
+        for q in ("pia", "PIA", "Pia"):
+            p = parse_query(q)
+            self.assertEqual(len(p["filters"]), 1, q)
+            f = p["filters"][0]
+            self.assertEqual(f["field"], "pia", q)
+            self.assertEqual(f["match"], "boolean", q)
+            self.assertEqual(f["value"], True, q)
+            self.assertEqual(p["free_text"], [])
+
+    def test_parse_pia_prefixed_callsign_is_not_the_pia_filter(self):
+        """'PIA301' stays a callsign — the keyword is the whole token only."""
+        p = parse_query("PIA301")
+        self.assertEqual(len(p["filters"]), 1)
+        self.assertEqual(p["filters"][0]["field"], "last_callsign")
+        self.assertEqual(p["filters"][0]["value"], "PIA301")
+
+    def test_parse_pia_with_other_tokens(self):
+        """'pia today' and 'pia B738' keep both conditions."""
+        p = parse_query("pia today")
+        self.assertEqual({f["field"] for f in p["filters"]}, {"pia"})
+        self.assertIsNotNone(p["time_range"])
+        p = parse_query("pia B738")
+        self.assertEqual({f["field"] for f in p["filters"]}, {"pia", "aircraft_type"})
+
     # v2.57.0: boolean filter executor — military
     def test_execute_military_filter_with_config(self):
         """Military filter matches via icao prefix from config."""
@@ -1534,6 +1562,122 @@ class TestExecutor(unittest.TestCase):
         # fixture data — so total_count should be 0.
         r = execute_search(self.conn, parse_query("2025"))
         self.assertEqual(r["total_count"], 0)
+
+
+class TestPiaFilter(unittest.TestCase):
+    """The `pia` boolean filter: rows broadcasting an FAA privacy address.
+
+    The shared fixture table is emptied down to two rows — one ICAO inside a
+    range from pia.py, one ordinary address — so "only the privacy row comes
+    back" is the whole assertion, with no dependence on which fixtures happen
+    to fall in a range."""
+
+    def setUp(self):
+        self.conn, self.path = _make_test_db()
+        # First address of the first shipped range: guaranteed to be PIA.
+        self.pia_icao = f"{pia._STARTS[0]:06X}"
+        self.ordinary_icao = "A1B2C3"
+        self.assertTrue(pia.is_pia(self.pia_icao))
+        self.assertFalse(pia.is_pia(self.ordinary_icao))
+
+        self.conn.execute("DELETE FROM seen_aircraft")
+        self.conn.execute("DELETE FROM seen_aircraft_fts")
+        now = int(time.time())
+        # The two rows differ in type so a combined query shows the AND.
+        rows = [
+            (self.pia_icao, "N777PI", "SKW1234", "B738", "Boeing 737-800",
+             "SkyWest", "United States", 12),
+            (self.ordinary_icao, "N1B2C3", "DAL550", "B739", "Boeing 737-900",
+             "Delta Air Lines", "United States", 40),
+        ]
+        for ic, reg, cs, atype, desc, op, country, count in rows:
+            self.conn.execute("""INSERT INTO seen_aircraft (
+                icao, first_seen_at, first_callsign, first_aircraft_type,
+                registration, last_callsign, aircraft_type, aircraft_type_desc,
+                operator, country, last_lat, last_lon, last_seen_at,
+                sighting_count, fts_dirty
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+            (ic, now - 90000, cs, atype, reg, cs, atype, desc, op, country,
+             37.5, -122.1, now - 3600, count))
+        self._reindex_fts()
+        self.conn.commit()
+
+    def _reindex_fts(self):
+        self.conn.execute("DELETE FROM seen_aircraft_fts")
+        self.conn.execute("""INSERT INTO seen_aircraft_fts (rowid, icao,
+                registration, last_callsign, aircraft_type, aircraft_type_desc,
+                operator, country)
+            SELECT rowid, icao, registration, last_callsign, aircraft_type,
+                   aircraft_type_desc, operator, country FROM seen_aircraft""")
+
+    def tearDown(self):
+        self.conn.close()
+        os.unlink(self.path)
+
+    def test_pia_returns_only_privacy_rows(self):
+        r = execute_search(self.conn, parse_query("pia"))
+        self.assertEqual(r["total_count"], 1)
+        self.assertEqual(r["rows"][0]["icao"], self.pia_icao)
+        self.assertNotIn("error", r)
+
+    def test_pia_ands_with_type_filter(self):
+        # The B738 is the privacy row; the B739 is the ordinary one. So
+        # `pia B738` narrows to the same single row, and `pia B739` — the
+        # type belonging to the non-privacy row — is empty.
+        r = execute_search(self.conn, parse_query("pia B738"))
+        self.assertEqual(r["total_count"], 1)
+        self.assertEqual(r["rows"][0]["icao"], self.pia_icao)
+        r = execute_search(self.conn, parse_query("pia B739"))
+        self.assertEqual(r["total_count"], 0)
+        # Control: the type alone still finds the ordinary row.
+        r = execute_search(self.conn, parse_query("B739"))
+        self.assertEqual(r["total_count"], 1)
+        self.assertEqual(r["rows"][0]["icao"], self.ordinary_icao)
+
+    def test_pia_with_no_privacy_rows_returns_none(self):
+        self.conn.execute("DELETE FROM seen_aircraft WHERE icao = ?",
+                          (self.pia_icao,))
+        self._reindex_fts()
+        self.conn.commit()
+        r = execute_search(self.conn, parse_query("pia"))
+        self.assertEqual(r["total_count"], 0)
+        self.assertEqual(r["rows"], [])
+        # And the table isn't empty — the miss is the filter, not the data.
+        self.assertEqual(execute_search(self.conn, parse_query("B739"))
+                         ["total_count"], 1)
+
+    def test_pia_clause_narrows_on_the_key_first(self):
+        """_build_where bounds the icao key by the list's outer edges, then calls the function."""
+        from search import _build_where
+        clauses, params = _build_where(parse_query("pia"))
+        self.assertEqual(clauses, ["+seen_aircraft.icao BETWEEN ? AND ? "
+                                   "AND aerodrome_is_pia(seen_aircraft.icao) = 1"])
+        self.assertEqual(params, [f"{min(pia._STARTS):06X}", f"{max(pia._ENDS):06X}"])
+
+    def test_pia_finds_the_lists_last_address(self):
+        """The BETWEEN's upper edge is inclusive: the very last privacy address still matches."""
+        last = f"{max(pia._ENDS):06X}"
+        self.assertTrue(pia.is_pia(last))
+        self.conn.execute("UPDATE seen_aircraft SET icao = ? WHERE icao = ?", (last, self.pia_icao))
+        self._reindex_fts()
+        self.conn.commit()
+        r = execute_search(self.conn, parse_query("pia"))
+        self.assertEqual([row["icao"] for row in r["rows"]], [last])
+
+    def test_pia_twice_on_a_reused_connection(self):
+        """The second search on one connection still works.
+
+        SQLite refuses to redefine a function while a statement from earlier
+        on that connection is still open, so registering on every call turned
+        a repeat `pia` search into "Error creating function" — the shape the
+        registration probe exists to avoid.
+        """
+        first = execute_search(self.conn, parse_query("pia"))
+        self.assertEqual(first["total_count"], 1)
+        second = execute_search(self.conn, parse_query("pia"))
+        self.assertNotIn("error", second)
+        self.assertEqual(second["total_count"], 1)
+        self.assertEqual(second["rows"][0]["icao"], self.pia_icao)
 
 
 # v2.53.0: detail page data + chip derivation

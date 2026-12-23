@@ -19,6 +19,17 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.207] — 2026-12-19
+
+**Search can find planes using an FAA privacy address, and Stats counts them.** Type `pia` in Search to list the planes your receiver has seen on an FAA privacy address (PIA), the ones marked with a violet PIA tag since 3.4.204. It combines with everything else Search understands: `pia today` lists today's, and `pia B738` only the Boeing 737-800s. The search shows a violet **PIA** chip you can remove like any other filter, and Search's help panel lists the new word. A callsign that starts with PIA is still found by typing it, and because PIA is also the code of Peoria's airport, that airport's link still shows above the results. On the Stats tab, a new **PIA planes today** tile sits beside Military aircraft today and Watchlist hits today. Click it for today's list of those planes, with how many times each was seen and when it was first seen; **View in Search** runs `pia today`. The tile counts the same planes Search finds. Like the other tiles, it can be turned off in Settings.
+
+Both use the list of privacy addresses that ships with Aerodrome. A plane the map marks PIA only because your receiver's feed flagged it (an address newer than that list) is marked while it's in range, but `pia` won't find it afterwards and the tile doesn't count it.
+
+### Behind the scenes
+
+- `pia` is a filter word like `mil`. Search checks each plane's address against the bundled list (`pia.py`) when you search, so nothing new is stored and the database is unchanged. It first narrows the search to the span of addresses the list covers, which keeps `pia today` to about a millisecond on a receiver with 30,000 planes in its history.
+- `/api/stats` carries `pia_today`, `/api/stats/drill?card=pia_today` lists the planes, and `stats.cards.pia_today: false` in `config.yaml` turns the tile off. API.md and `docs/SEARCH_SYNTAX.md` have the details.
+
 ## [3.4.206] — 2026-12-17
 
 **Aerodrome now shows how old a plane is.** An aircraft's page has a new **Built** line under the owner. For a US-registered plane it gives the year the plane was built and the date its FAA airworthiness certificate was issued, the closest thing to the day it went into service: "1998 · in service since Mar 14, 1999 (27 years)". When the certificate came years after the plane was built, usually a used plane brought to the US from abroad, it reads "1991 · about 35 years old · US certificate Mar 10, 2008" instead. A plane from another country shows its year and age: "2013 · about 13 years old". On the Live tab, the panel that opens when you click a plane has a **Built** cell beside Distance ("1998 · 28 yrs"), and the list has a **Built** column: click its header to put the oldest planes first, and again for the newest. Search has the same column and sort, and on a phone its sort menu offers "Built — oldest first" and "Built — newest first". A plane whose year isn't known shows "—" and always sorts last, and the column is hidden on narrow screens. Planes using an FAA privacy address (PIA) never show a year, because their registration isn't public.

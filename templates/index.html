@@ -1,4 +1,4 @@
-<!-- Version: 3.4.206 -->
+<!-- Version: 3.4.207 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1555,6 +1555,18 @@
         }
         .filter-chip-watchlist .label {
             color: var(--amber-text);
+            text-transform: uppercase;
+            font-weight: 500;
+        }
+        /* PIA chip: same violet as the PIA pill and the map's privacy-address
+           ring, via the theme's --pia-* vars, so "privacy address" is one
+           color everywhere in the app. */
+        .filter-chip-pia {
+            background: var(--pia-bg);
+            border-color: var(--pia-bdr);
+        }
+        .filter-chip-pia .label {
+            color: var(--pia-text);
             text-transform: uppercase;
             font-weight: 500;
         }
@@ -6715,6 +6727,9 @@ const FILTER_FIELD_LABELS = {
     // awkward "Military: true".
     'military': 'Military',
     'watchlist': 'Watchlist',
+    // PIA (FAA privacy address) — the chip reads "PIA", same word as the
+    // PIA pill on the rows it matches.
+    'pia': 'PIA',
     // v2.65.0 (Phase 2): distance range filter (`distance:50-100`).
     // The chip renderer special-cases match==='range' below to format
     // the value as "50–100 mi" rather than the raw [50, 100] array.
@@ -6809,11 +6824,13 @@ function _renderFilterChips(){
         // the label alone says everything ("Military", "Watchlist").
         // Apply a per-field class so styling can match the row pills:
         // .filter-chip-military for red MIL color, .filter-chip-watchlist
-        // for orange. The base .filter-chip class still provides
+        // for orange, .filter-chip-pia for the privacy-address violet.
+        // The base .filter-chip class still provides
         // structure (border, padding, × button alignment).
         if (f.match === 'boolean'){
             const chipCls = f.field === 'military' ? 'filter-chip-military'
                           : f.field === 'watchlist' ? 'filter-chip-watchlist'
+                          : f.field === 'pia' ? 'filter-chip-pia'
                           : '';
             // v2.82.0: peak_today carries resolved peak_count and
             // peak_at_ts populated server-side by
@@ -7709,6 +7726,10 @@ function _renderSearchHelp(){
         <div class="help-row">
             <span class="help-label">Military</span>
             <span class="help-examples"><code>mil</code><code>military</code> <span style="color:var(--t3);font-family:var(--font);">— matches military aircraft</span></span>
+        </div>
+        <div class="help-row">
+            <span class="help-label">Privacy address</span>
+            <span class="help-examples"><code>pia</code> <span style="color:var(--t3);font-family:var(--font);">— matches planes using an FAA privacy address</span></span>
         </div>
         <div class="help-row">
             <span class="help-label">Watchlist</span>
@@ -9056,6 +9077,7 @@ const CARD_BUILDERS = {
     average_concurrent: v => bigStat('Average concurrent', v, 'over active minutes'),
     military_today:     v => bigStat('Military aircraft today', v, null, 'military_today'),
     watchlist_hits:     v => bigStat('Watchlist hits today', v, null, 'watchlist_hits'),
+    pia_today:          v => bigStat('PIA planes today', v, null, 'pia_today'),   // v3.4.207
     first_last_contact: v => firstLastCard(v),
     // Airports (v3.4.184): takeoffs and landings the receiver saw
     airport_moves_today: v => airportMovesCard(v),
@@ -9309,6 +9331,7 @@ const DRILL_COLUMNS = {
     unique_today:       { value: 'Hits',  showWhen: true,  whenLabel: 'First seen', preset: 'hits' },
     military_today:     { value: 'Hits',  showWhen: true,  whenLabel: 'First seen', preset: 'hits' },
     watchlist_hits:     { value: 'Hits',  showWhen: true,  whenLabel: 'First seen', extraLabel: 'Watchlist', preset: 'hits_watchlist' },
+    pia_today:          { value: 'Hits',  showWhen: true,  whenLabel: 'First seen', preset: 'hits' },
     peak_simultaneous:  { value: '',      showWhen: true,  whenLabel: 'Seen at',    extraLabel: 'Peak moment', preset: 'peak' },
     // v2.41.19: Composition + Patterns row drills — row-level click, Option C panel
     // Each entry defines a rowPreset used by toggleRowDrillOptionC for the full-
@@ -9661,6 +9684,7 @@ function titleForCard(cardId){
         unique_today: 'Unique aircraft today',
         military_today: 'Military aircraft today',
         watchlist_hits: 'Watchlist hits today',
+        pia_today: 'PIA planes today',
         peak_simultaneous: 'Aircraft at peak moment',
         // v2.41.19: row-drill contexts — these titles are combined with the
         // clicked row's value (e.g. "Operator · UAL — United Airlines")
@@ -10308,6 +10332,8 @@ function _searchRedirectForExtremesCard(cardId) {
             return { q: 'military today', sort: { col: 'seen_at', dir: 'desc' } };
         case 'watchlist_hits':
             return { q: 'watchlist today', sort: { col: 'seen_at', dir: 'desc' } };
+        case 'pia_today':
+            return { q: 'pia today', sort: { col: 'seen_at', dir: 'desc' } };
         case 'peak_simultaneous':
             // v2.82.0: now uses the dedicated peak_today filter token,
             // which resolves at query time to the aircraft seen during

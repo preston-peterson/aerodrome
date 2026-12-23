@@ -85,6 +85,24 @@ If your install hasn't configured any military prefixes or special
 aircraft, this filter returns no results — the system can't classify
 aircraft as military without rules to apply.
 
+### Privacy addresses (PIA)
+Match aircraft broadcasting one of the FAA's Privacy ICAO Addresses — stand-in
+addresses the FAA issues through its privacy program, so the aircraft's
+registration and owner aren't published:
+
+- `pia`
+
+These are the aircraft marked PIA in the lists and on the map. Combine with
+other tokens to narrow further:
+
+- `pia today` — privacy-address aircraft seen today
+- `pia B738` — Boeing 737-800s broadcasting a privacy address
+
+Search uses the list of privacy addresses that ships with Aerodrome, checked
+when you search. A plane the map marks PIA only because your receiver's feed
+flagged it (an address newer than that list) is marked while it's in range,
+but `pia` won't find it afterwards.
+
 ### Category
 Match aircraft by broad category:
 

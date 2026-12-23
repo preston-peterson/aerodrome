@@ -62,7 +62,7 @@ Core endpoints the dashboard's tabs consume. All return a list of aircraft objec
 | GET | `/api/search/aircraft/{icao}` | One aircraft's record in the form Search lists it |
 | GET | `/api/search/suggestions` | Example queries built from this install's own data |
 
-`/api/search` is the canonical "browse every aircraft" endpoint — replaces the old `/api/all` (which was removed in v2.67.0 alongside the All tab). It accepts a parsed query string (`q=`) plus optional filters and pagination. See `search.py` for the parser grammar (callsigns, ICAO, types, countries, operators, dates, `today`, `hour:N`, `distance:LO-HI`, `military`, `watchlist`).
+`/api/search` is the canonical "browse every aircraft" endpoint — replaces the old `/api/all` (which was removed in v2.67.0 alongside the All tab). It accepts a parsed query string (`q=`) plus optional filters and pagination. See `search.py` for the parser grammar (callsigns, ICAO, types, countries, operators, dates, `today`, `hour:N`, `distance:LO-HI`, `military`, `watchlist`, and since 3.4.207 `pia`: planes on an FAA privacy address, from the list in `pia.py`).
 
 ## Watchlist management
 
@@ -81,7 +81,7 @@ The watchlist is stored in `config.yaml` under the `watchlist:` key. Changes hot
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/stats` | Today-stats + all-time records for the Stats tab |
+| GET | `/api/stats` | Today-stats + all-time records for the Stats tab. Since 3.4.207 the Today group has `pia_today`: how many planes on an FAA privacy address were seen today (the set Search's `pia today` finds; its drill lists them) |
 | GET | `/api/stats/drill` | Drill into a specific stat card to see the underlying rows: `?card=` (the card's id, required), `value` (a list card's row, e.g. a type code) and `all=true` (the card's whole distribution, not just its top rows) |
 
 `/api/stats` is the biggest single endpoint handler in the codebase (several hundred lines). It returns a structured object with groups (`today`, `all_time`, `records`, etc), each containing card definitions. The frontend renders each card based on its type. See `stats.cards.*` config keys to control which cards are shown.

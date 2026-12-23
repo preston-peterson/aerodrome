@@ -1,5 +1,5 @@
 # =============================================================================
-# Version: 3.4.206
+# Version: 3.4.207
 # Aerodrome — Example/Reference Configuration
 # =============================================================================
 # This is the canonical default config shipped with each Aerodrome release.
@@ -542,6 +542,7 @@ stats:
     average_concurrent: true   # Avg live count over active hours
     military_today: true       # Military aircraft count today
     watchlist_hits: true       # Watchlist aircraft seen today
+    pia_today: true            # Aircraft on an FAA privacy address seen today
     first_last_contact: true   # First and last ADS-B contact of the day
 
     # Airports — takeoffs and landings your receiver saw

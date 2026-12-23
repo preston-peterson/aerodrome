@@ -46,6 +46,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import aircraft_age
 import tzwindow
 from countries import known_countries
+import pia as pia_list
 from pia import is_pia
 from designators import AIRCRAFT_TYPES, AIRLINES, aircraft_type_name, airline_name
 
@@ -468,6 +469,17 @@ def _classify_single_token(tok: str, countries_lower: Dict[str, str],
     if lower in ("mil", "military"):
         return {"kind": "filter", "filter": {
             "field": "military", "match": "boolean", "value": True
+        }}
+    # PIA (privacy address): "pia" finds planes broadcasting one of the FAA's
+    # Privacy ICAO Addresses — the same list pia.py backs the PIA pill with.
+    # It can't be a column filter because nothing is stored: 22,637 address
+    # ranges are tested per row by pia.is_pia, which is registered on the
+    # connection as a SQL function in execute_search.
+    # A longer token like "PIA301" isn't this keyword — it falls through to
+    # the callsign/hex classifiers below.
+    if lower == "pia":
+        return {"kind": "filter", "filter": {
+            "field": "pia", "match": "boolean", "value": True
         }}
 
     # v2.91.0: category tokens (commercial / general_aviation / helicopter /
@@ -1054,6 +1066,48 @@ def _resolve_peak_today_if_present(conn: sqlite3.Connection,
 # Search executor
 # ---------------------------------------------------------------------------
 
+# The privacy-address list's outer bounds, for the `pia` filter's index-friendly
+# BETWEEN (pia.py is generated, so its range arrays are read, not extended).
+_PIA_BOUNDS = (f"{min(pia_list._STARTS):06X}", f"{max(pia_list._ENDS):06X}")
+
+
+def _is_pia_sql(hex_code: Any) -> int:
+    """SQL-facing wrapper around pia.is_pia: returns 1/0 for a text icao.
+
+    Registered on the search connection as aerodrome_is_pia so the `pia`
+    token's clause can be `aerodrome_is_pia(seen_aircraft.icao) = 1` — the
+    22,637 privacy-address ranges can't be inlined into SQL. Any value
+    that isn't six hex digits (NULL, junk) comes back 0 rather than
+    raising, matching is_pia's own forgiving contract.
+    """
+    return 1 if is_pia(hex_code) else 0
+
+
+def _ensure_pia_func(conn: sqlite3.Connection, parsed: Dict[str, Any]) -> None:
+    """Register aerodrome_is_pia() on conn, but only for a query that has a
+    `pia` filter and only when the connection doesn't already have it.
+
+    SQLite won't redefine a function while any statement on that connection
+    is still open, so re-registering on a reused connection (tests, or any
+    caller that keeps one open) raises "Error creating function". Probing
+    first means the second search on a connection is a no-op instead of a
+    500. When the function genuinely can't be created, the SQL fails with
+    "no such function" and execute_search's existing handler returns an
+    honest empty result with the error string.
+    """
+    if not any(f.get("field") == "pia" and f.get("match") == "boolean"
+               for f in parsed.get("filters", [])):
+        return
+    try:
+        conn.execute("SELECT aerodrome_is_pia(NULL)")
+        return
+    except sqlite3.OperationalError:
+        # no such function yet — that's the case we're here to fix
+        pass
+    conn.create_function("aerodrome_is_pia", 1, _is_pia_sql,
+                         deterministic=True)
+
+
 def execute_search(conn: sqlite3.Connection, parsed: Dict[str, Any],
                     limit: int = 50, offset: int = 0,
                     mil_config: Optional[Dict[str, Any]] = None,
@@ -1138,6 +1192,12 @@ def execute_search(conn: sqlite3.Connection, parsed: Dict[str, Any],
     # Keeps _build_where pure (no conn parameter) and matches the
     # caller-side enrichment pattern used for from_ts/to_ts above.
     parsed = _resolve_peak_today_if_present(conn, parsed)
+
+    # PIA (privacy address) search is backed by pia.py's range table, which
+    # is too big to inline into SQL, so the check runs as a SQL function over
+    # `_build_where`'s clause. Registered here because execute_search is the
+    # only place that SQL runs (server.py's /api/search calls it).
+    _ensure_pia_func(conn, parsed)
 
     where_clauses, params = _build_where(
         parsed, mil_config=mil_config, watchlist_config=watchlist_config,
@@ -1458,6 +1518,11 @@ def _boolean_filter_clauses(parsed: Dict[str, Any],
               folding resolved ICAOs into the same IN-list as
               direct ICAO entries.
 
+    pia: a call to aerodrome_is_pia(), the SQL wrapper around
+         pia.is_pia that execute_search registers on the connection.
+         The 22,637 privacy-address ranges are too many to inline as
+         SQL, so the check happens in Python per candidate row.
+
     Returns (clauses, params). Both lists may be empty if no
     boolean filter is present.
     """
@@ -1470,6 +1535,10 @@ def _boolean_filter_clauses(parsed: Dict[str, Any],
     )
     has_watchlist = any(
         f.get("field") == "watchlist" and f.get("match") == "boolean"
+        for f in parsed["filters"]
+    )
+    has_pia = any(
+        f.get("field") == "pia" and f.get("match") == "boolean"
         for f in parsed["filters"]
     )
     # v2.69.0 (Phase 3): first_seen_today filter. The day-boundary
@@ -1508,6 +1577,19 @@ def _boolean_filter_clauses(parsed: Dict[str, Any],
         )
         clauses.append(wl_clause)
         params.extend(wl_params)
+
+    # PIA (privacy address): ranges are looked up in Python, not SQL, so
+    # the filter is a function call; execute_search registers
+    # aerodrome_is_pia on the connection. The BETWEEN first checks the
+    # list's outer bounds (icao is stored upper-case), so only rows inside
+    # them pay for the Python call: most of a US install's rows, almost none
+    # of anyone else's. The unary + keeps it a plain check: as an index term
+    # it would steer SQLite onto the icao key and away from the time window's
+    # index ("pia today" went 10 ms -> 114 ms on 300k rows).
+    if has_pia:
+        clauses.append("+seen_aircraft.icao BETWEEN ? AND ? "
+                       "AND aerodrome_is_pia(seen_aircraft.icao) = 1")
+        params.extend(_PIA_BOUNDS)
 
     if first_seen_today_filter is not None:
         rng = first_seen_today_filter.get("first_seen_range")
