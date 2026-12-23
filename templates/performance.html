@@ -1,4 +1,4 @@
-<!-- Version: 3.4.207 -->
+<!-- Version: 3.4.208 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -93,6 +93,8 @@ a { color:var(--cyan); }
 
 .tbl { width:100%; font-size:12px; border-collapse:collapse; }
 .tbl th { text-align:left; color:var(--t2); font-weight:500; padding:6px 10px 6px 0; border-bottom:1px solid var(--bdr); }
+/* v3.4.208: seven columns don't fit a phone, so the table scrolls inside its card, not the page. */
+.tbl-scroll { overflow-x:auto; }
 .tbl td { padding:6px 10px 6px 0; border-bottom:1px solid rgba(42,58,84,.4); font-family:var(--mono); color:var(--t1); }
 .tbl td.num { text-align:right; }
 .tbl tr:last-child td { border-bottom:none; }
@@ -400,7 +402,7 @@ function renderReport(j) {
         html += `<div class="card">
             <div class="card-head"><div class="card-title">Tables</div>
                 <div class="card-sub">row counts, sizes, retention span</div></div>
-            <table class="tbl">
+            <div class="tbl-scroll"><table class="tbl">
                 <thead><tr><th>Table</th><th class="num">Rows</th>
                     <th class="num">Size</th>
                     <th class="num">Count time</th><th class="num">Oldest</th>
@@ -428,7 +430,7 @@ function renderReport(j) {
                     </tr>`;
                 }).join('')}
                 </tbody>
-            </table>
+            </table></div>
             ${_sizesNoteHtml(j)}
         </div>`;
     }

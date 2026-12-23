@@ -1,4 +1,4 @@
-<!-- Version: 3.4.207 -->
+<!-- Version: 3.4.208 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1565,7 +1565,7 @@ function renderSparseMode(d) {
             to be meaningful — they're hidden here to avoid misleading conclusions.
         </div>
 
-        <div class="metrics-grid" style="grid-template-columns:repeat(3, 1fr);">
+        <div class="metrics-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
             <div class="metric-card">
                 <div class="lbl">Sightings</div>
                 <div class="val">${totalSightings.toLocaleString()}</div>

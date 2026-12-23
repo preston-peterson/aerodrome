@@ -1,4 +1,4 @@
-<!-- Version: 3.4.207 -->
+<!-- Version: 3.4.208 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -488,7 +488,11 @@
            where it stuck below the page header before the split existed. */
         .live-list-pane .row-grid-header { top:0; }
         /* Map pane fills the remaining width on desktop. */
-        .live-map-pane { position:relative; flex:1 1 auto; min-width:280px; }
+        .live-map-pane { position:relative; flex:1 1 auto; min-width:280px;
+            /* v3.4.208: the closed details panel waits just past this pane's
+               edge; uncut, it made the whole page scroll sideways. clip and not
+               only hidden, so tabbing into the panel can't scroll the pane. */
+            overflow:hidden; overflow:clip; }
         #radarMap {
             height:74vh; min-height:460px; width:100%;
             border-radius:10px; border:1px solid var(--bdr);
@@ -1106,13 +1110,33 @@
            there's no caller left to add the class. */
 
         /* Responsive collapse: drop low-priority columns at narrow widths.
-           Same approach the Search card grid uses. */
-        @media (max-width: 1100px) {
+           Same approach the Search card grid uses.
+           v3.4.208: each step starts where the one above it stops fitting.
+           A grid's columns never shrink below their minimums, so a step that
+           starts too late pushes the last columns past the card and makes the
+           whole page scroll sideways. A row needs its columns + gaps + 93px
+           (card padding and border 30, page padding 48, scrollbar 15).
+           Adding or widening a column means moving the step above it:
+           TestListsFitTheScreen in test_frontend_browser.py checks every width. */
+        @media (max-width: 1380px) {
+            /* Every column still here, just tighter: a laptop keeps Squawk. */
+            .row-card.watchlist-grid, .row-grid-header.watchlist-grid {
+                grid-template-columns:
+                    80px 80px minmax(100px,1fr) 60px minmax(120px,1.4fr)
+                    70px 80px 75px 70px 90px 60px;
+                gap: 10px;
+            }
+            .row-card.military-grid, .row-grid-header.military-grid {
+                grid-template-columns:
+                    80px 80px 60px minmax(140px,1.6fr) minmax(80px,0.7fr) 70px 80px 75px 70px 90px 60px 36px;
+                gap: 10px;
+            }
+        }
+        @media (max-width: 1130px) {
             .row-card.watchlist-grid, .row-grid-header.watchlist-grid {
                 grid-template-columns:
                     80px 80px minmax(100px,1fr) 60px minmax(120px,1.4fr)
                     70px 80px 75px 90px 60px;
-                gap: 10px;
             }
             .row-card.watchlist-grid .col-squawk,
             .row-grid-header.watchlist-grid .col-squawk { display: none; }
@@ -1120,11 +1144,11 @@
             .row-card.military-grid, .row-grid-header.military-grid {
                 grid-template-columns:
                     80px 80px 60px minmax(140px,1.6fr) minmax(80px,0.7fr) 70px 80px 75px 90px 60px 36px;
-                gap: 10px;
             }
             .row-card.military-grid .col-squawk,
             .row-grid-header.military-grid .col-squawk { display: none; }
-
+        }
+        @media (max-width: 1100px) {
             .row-card.live-grid, .row-grid-header.live-grid {
                 grid-template-columns:
                     80px 80px 60px minmax(140px,2fr) 46px 70px 80px 75px 60px 36px;
@@ -1134,9 +1158,63 @@
             .row-grid-header.live-grid .col-squawk { display: none; }
             /* v2.67.0: .all-grid overrides removed alongside the All tab. */
         }
+        @media (max-width: 1050px) {
+            .row-card.watchlist-grid, .row-grid-header.watchlist-grid {
+                grid-template-columns:
+                    80px 80px minmax(100px,1fr) minmax(120px,1.4fr) 80px 75px 90px 60px;
+            }
+            .row-card.watchlist-grid .col-type,
+            .row-card.watchlist-grid .col-speed,
+            .row-grid-header.watchlist-grid .col-type,
+            .row-grid-header.watchlist-grid .col-speed { display: none; }
+
+            .row-card.military-grid, .row-grid-header.military-grid {
+                grid-template-columns:
+                    80px 80px 60px minmax(140px,1fr) 70px 80px 75px 90px 60px 36px;
+            }
+            .row-card.military-grid .col-country,
+            .row-grid-header.military-grid .col-country { display: none; }
+        }
+        @media (max-width: 960px) {
+            .row-card.military-grid, .row-grid-header.military-grid {
+                grid-template-columns:
+                    80px 80px minmax(90px,1fr) 80px 75px 90px 60px 36px;
+            }
+            .row-card.military-grid .col-type,
+            .row-card.military-grid .col-speed,
+            .row-grid-header.military-grid .col-type,
+            .row-grid-header.military-grid .col-speed { display: none; }
+        }
+        /* Live gets the full width to itself from 900px down (the map moves
+           behind the List/Map toggle), so its next steps start there. */
+        @media (max-width: 900px) {
+            .row-card.live-grid, .row-grid-header.live-grid {
+                grid-template-columns:
+                    80px 80px 60px minmax(140px,2fr) 70px 80px 75px 60px 36px;
+            }
+            .row-card.live-grid .col-built,
+            .row-grid-header.live-grid .col-built { display: none; }
+        }
+        @media (max-width: 860px) {
+            .row-card.watchlist-grid, .row-grid-header.watchlist-grid {
+                grid-template-columns:
+                    80px 80px minmax(90px,1fr) minmax(110px,1.2fr) 80px 90px 60px;
+            }
+            .row-card.watchlist-grid .col-distance,
+            .row-grid-header.watchlist-grid .col-distance { display: none; }
+
+            .row-card.live-grid, .row-grid-header.live-grid {
+                grid-template-columns:
+                    80px 80px minmax(120px,1fr) 80px 75px 60px 36px;
+            }
+            .row-card.live-grid .col-type,
+            .row-card.live-grid .col-speed,
+            .row-grid-header.live-grid .col-type,
+            .row-grid-header.live-grid .col-speed { display: none; }
+        }
 
         /* v2.59.2: phone-width breakpoint for Live, Watchlist, Military,
-           All. At <=700px the cards collapse to four columns: ICAO,
+           All. At <=740px the cards collapse to four columns: ICAO,
            Description, Track, +WL — matching how Search collapses on
            mobile. The other columns (Callsign, Type, Speed, Altitude,
            Distance, Squawk, Last Seen, and Watchlist's Label) hide via
@@ -1148,8 +1226,9 @@
            the most important Watchlist-specific signal so we keep it.
            Military and All include +WL; Live includes +WL but no
            Last Seen column (Live is "right now"). The grid templates
-           below are tab-specific to handle these differences. */
-        @media (max-width: 700px) {
+           below are tab-specific to handle these differences.
+           v3.4.208: 740px (was 700px), where the step above stops fitting. */
+        @media (max-width: 740px) {
             .row-card.watchlist-grid, .row-grid-header.watchlist-grid {
                 grid-template-columns: 78px 90px 1fr;
                 gap: 8px;
@@ -1384,23 +1463,24 @@
         /* v2.62.0: phone-width fix — controls bar previously overflowed
            viewport because there was no flex-wrap and Rows + Export +
            Help + Search button + input were all forced onto one line.
-           At <=640px the row wraps so the Search button stays visible
+           At <=740px (640px until v3.4.208, which left the Sort menu below
+           off the right edge from 641 to 700px) the row wraps so the Search button stays visible
            on the input row, and the Rows/Export/Help controls fall to
            a second line. The wrapping also lets the input itself take
            the full width when it would otherwise be squeezed. */
-        @media (max-width: 640px) {
+        @media (max-width: 740px) {
             .search-input-wrap { flex-wrap: wrap; }
             .search-input-inner { flex: 1 1 100%; }
         }
-        /* v2.83.0: mobile-only Sort dropdown — hidden on desktop (>700px)
+        /* v2.83.0: mobile-only Sort dropdown — hidden on desktop (>740px)
            where the column-header click-to-sort already covers the use
-           case; shown on mobile (≤700px) where the columns themselves
+           case; shown on mobile (≤740px) where the columns themselves
            are hidden by the search-row-grid collapse and headers can't
-           act as sort affordances. Same 700px breakpoint that the
+           act as sort affordances. Same 740px breakpoint that the
            search-row-grid uses (line 1129) so the dropdown appears at
            exactly the moment the columns disappear. */
         .sort-mobile-only { display: none; }
-        @media (max-width: 700px) {
+        @media (max-width: 740px) {
             .sort-mobile-only { display: inline-flex; }
         }
         /* v2.50.40: input wrapper for the clear-X overlay. The X button
@@ -1834,7 +1914,53 @@
            v2.64.0: Operator + Country added to the always-hidden list
            at <900px since their values are wide ("United Airlines",
            "United States") and squeeze the grid badly on narrow
-           desktops / tablets. */
+           desktops / tablets.
+           v3.4.208: five steps before that one, so the full set never runs
+           past the card between 900px and 1440px (see the list tabs' steps
+           above for how the widths are worked out). */
+        @media (max-width: 1440px) {
+            .search-row-grid {
+                grid-template-columns:
+                    80px 60px 90px minmax(140px,1.2fr) minmax(110px,0.9fr) minmax(100px,0.8fr)
+                    50px 75px 90px 75px 80px 56px 32px;
+            }
+            .search-card .c-squawk,
+            .search-card .c-tracklength,
+            .search-results-header .h-squawk,
+            .search-results-header .h-tracklength { display: none; }
+        }
+        @media (max-width: 1360px) {
+            .search-row-grid {
+                grid-template-columns:
+                    80px 60px 90px minmax(140px,1.2fr) minmax(110px,0.9fr) 50px 75px 90px 75px 80px 56px 32px;
+            }
+            .search-card .c-country,
+            .search-results-header .h-country { display: none; }
+        }
+        @media (max-width: 1165px) {
+            .search-row-grid {
+                grid-template-columns:
+                    80px 60px 90px minmax(140px,1fr) 50px 75px 90px 75px 80px 56px 32px;
+            }
+            .search-card .c-operator,
+            .search-results-header .h-operator { display: none; }
+        }
+        @media (max-width: 1050px) {
+            .search-row-grid {
+                grid-template-columns:
+                    80px 60px 90px minmax(140px,1fr) 75px 90px 75px 80px 56px 32px;
+            }
+            .search-card .c-built,
+            .search-results-header .h-built { display: none; }
+        }
+        @media (max-width: 980px) {
+            .search-row-grid {
+                grid-template-columns:
+                    80px 60px 90px minmax(140px,1fr) 75px 90px 80px 56px 32px;
+            }
+            .search-card .c-distance,
+            .search-results-header .h-distance { display: none; }
+        }
         @media (max-width: 900px) {
             .search-row-grid {
                 grid-template-columns:
@@ -1856,7 +1982,7 @@
             .search-results-header .h-operator,
             .search-results-header .h-country { display: none; }
         }
-        @media (max-width: 700px) {
+        @media (max-width: 740px) {
             /* v2.59.3: changed from `70px 1fr 60px 30px` (which dropped
                Track) to `70px 1fr 30px 28px` so the Track ↗ link stays
                visible alongside +WL — matching how Live, Watchlist,
@@ -1871,7 +1997,8 @@
                700px wins because (a) it matches three tabs against
                Search's one, (b) the v2.59.3 author intended parity
                in the first place, (c) collapsing slightly earlier is
-               the safer default for tablet portraits. */
+               the safer default for tablet portraits.
+               v3.4.208: 740px, still the same as the other three. */
             .search-row-grid {
                 grid-template-columns: 70px 1fr 30px 28px;
                 gap: 6px;
@@ -2052,6 +2179,12 @@
         .stats-section-arrow { color:var(--t3); font-size:10px; transition:transform .2s;
             display:inline-block; min-width:10px; }
         .stats-section-hdr.collapsed .stats-section-arrow { transform:rotate(-90deg); }
+        /* v3.4.208: on a phone the hint gets its own line; kept on the title's
+           line it pushed the whole page wider than the screen. */
+        @media (max-width: 560px) {
+            .stats-section-hdr { flex-wrap:wrap; row-gap:4px; }
+            .stats-section-hint { flex:1 0 100%; margin-left:0; padding-left:20px; white-space:normal; }
+        }
         .stats-section-divider { flex:1; height:1px; background:var(--bdr); margin:0 4px; }
         .stats-section-hdr.collapsed + .stats-grid { display:none; }
         .stats-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px,1fr));
@@ -2689,7 +2822,7 @@
         <div class="stats-bar" id="statsHeader">
             <span id="statsTzLabel">—</span>
         </div>
-        <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+        <div style="margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; align-items:center;">
             <span class="stats-refresh-note" id="statsRefreshNote">—</span>
             <button class="btn btn-ghost" onclick="statsExpandAll()" id="statsExpandBtn" title="Expand all sections">Expand all</button>
             <button class="btn btn-ghost" onclick="statsCollapseAll()" id="statsCollapseBtn" title="Collapse all sections">Collapse all</button>
@@ -2742,8 +2875,8 @@
                 <option value="500">500</option>
             </select>
         </label>
-        <!-- v2.83.0: mobile-only Sort dropdown. Hidden at >700px (desktop
-             keeps clickable column headers); shown at ≤700px where the
+        <!-- v2.83.0: mobile-only Sort dropdown. Hidden at >740px (desktop
+             keeps clickable column headers); shown at ≤740px where the
              columns themselves are hidden by the search-row-grid mobile
              collapse, so headers can't act as sort affordances. Both
              entry points read/write the same _searchState.sort so the
@@ -3166,6 +3299,14 @@ function isEmergencySquawk(sq){
     return Object.prototype.hasOwnProperty.call(EMERGENCY_SQUAWKS, String(sq));
 }
 
+// v3.4.208: is this plane squawking an emergency NOW? Watchlist and Military rows
+// carry each plane's last recorded squawk for the whole retention window (30 days),
+// so a plane that left on 7700 kept the tab red and its row tinted until it aged out.
+// Only a plane being received right now counts; the squawk cell still shows the old code.
+function isEmergencyNow(ac){
+    return !!ac && isEmergencySquawk(ac.squawk) && _liveHexSet.has(String(ac.icao || '').toUpperCase());
+}
+
 // v2.48.0: update a tab's emergency-state markup and an adjacent counter
 // element's emergency pill. Called after each data fetch for Live /
 // Watchlist / Military tabs. countEl can be null when the tab
@@ -3190,7 +3331,7 @@ function applyTabEmergencyState(tabDataKey, tabId, countEl){
     const rows = (tabDataKey === 'live')
         ? data
         : data.map(g => (g && g.latest) ? g.latest : g).filter(Boolean);
-    const emergCount = rows.filter(r => isEmergencySquawk(r && r.squawk)).length;
+    const emergCount = rows.filter(isEmergencyNow).length;
     tab.classList.toggle('has-emergency', emergCount > 0);
     // Manage the pulsing dot inside the tab
     let dot = tab.querySelector('.emergency-dot');
@@ -3598,7 +3739,8 @@ function render(tab) {
         // v2.48.0: tag emergency-squawking aircraft on Watchlist/Military/All
         // too. Same rationale as Live — the emergency state is the most
         // important thing to surface, independent of tab context.
-        if(isEmergencySquawk(ac.squawk)) rc = (rc ? rc + ' ' : '') + 'row-emergency';
+        // v3.4.208: only while the plane is being received (isEmergencyNow).
+        if(isEmergencyNow(ac)) rc = (rc ? rc + ' ' : '') + 'row-emergency';
         let bclr = safeMilColor ? `border-left-color:${safeMilColor}` : '';
         let lbl = safeMilColor
             ? `<span class="sp-label" style="background:${safeMilColor}20;color:${safeMilColor}">${safeMilLabel}</span>`

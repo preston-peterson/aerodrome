@@ -19,6 +19,18 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.208] — 2026-12-22
+
+**The lists fit your screen, and an old emergency squawk no longer keeps the warning up.** On tablets, on phones held sideways and on many laptops, the Military, Watchlist, Search and Live lists were wider than the screen: the last columns ran past the edge of each row and the whole page scrolled sideways. Now the columns get tighter as the screen narrows, and then the less important ones step aside a few at a time. On a small tablet, for example, Military keeps the ICAO address, callsign, description, altitude, distance, last seen, Track and the + button. Anything hidden is still on the aircraft's own page, one click away. The Live tab also no longer scrolls sideways into empty space, and on phones the Stats tab, the Performance page and the page of a plane seen only a few times fit the screen too.
+
+**Emergency warnings on the Watchlist and Military tabs are now about right now.** The red tab, the "squawking emergency code" label and the red row used to count each plane's last recorded squawk, even if the plane left weeks ago, so a single plane that flew off on 7700 kept the warning up for as long as it stayed in the list (30 days by default). They now show only while your receiver is picking that plane up, and clear within about a minute of it leaving. The Squawk column still shows the last code it sent. Emergency notifications haven't changed.
+
+### Behind the scenes
+
+- Each list has a set of column steps between 1440 and 740 pixels, and each step starts where the one above it stops fitting. The lists' phone layout now starts at 740 pixels instead of 700. A new browser test measures all four lists from 360 to 1560 pixels wide, so a column added later can't quietly bring this back.
+- On the Live tab, the closed details panel waits just past the map's right edge; the map's area now clips it, which is what stopped the page from scrolling sideways.
+- Search's Sort menu, which only phones show, moves to its own line instead of running off the edge, and the Performance page's table scrolls inside its card.
+
 ## [3.4.207] — 2026-12-19
 
 **Search can find planes using an FAA privacy address, and Stats counts them.** Type `pia` in Search to list the planes your receiver has seen on an FAA privacy address (PIA), the ones marked with a violet PIA tag since 3.4.204. It combines with everything else Search understands: `pia today` lists today's, and `pia B738` only the Boeing 737-800s. The search shows a violet **PIA** chip you can remove like any other filter, and Search's help panel lists the new word. A callsign that starts with PIA is still found by typing it, and because PIA is also the code of Peoria's airport, that airport's link still shows above the results. On the Stats tab, a new **PIA planes today** tile sits beside Military aircraft today and Watchlist hits today. Click it for today's list of those planes, with how many times each was seen and when it was first seen; **View in Search** runs `pia today`. The tile counts the same planes Search finds. Like the other tiles, it can be turned off in Settings.

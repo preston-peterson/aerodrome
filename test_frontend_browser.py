@@ -3084,6 +3084,193 @@ class TestSearchRows(BrowserCase):
         self.assertEqual(self.errors, [])
 
 
+class TestListsFitTheScreen(BrowserCase):
+    """v3.4.208: Live, Watchlist, Military and Search drop columns step by step as the screen
+    narrows. A step that starts too late pushes the last columns past the card and makes the
+    page scroll sideways (Military did, from 701 to 1000 px and 1101 to 1340 px). Headless
+    Chromium's scrollbar takes no room, so the page gives up the 15 px a real one uses."""
+
+    # Every step's own edges, and every 20 px between a small phone and a wide screen.
+    WIDTHS = sorted({w + d for w in (740, 860, 900, 960, 980, 1050, 1100, 1130, 1165, 1360, 1380, 1440) for d in (0, 1)}
+                    | set(range(360, 1561, 20)))
+
+    def setUp(self):
+        super().setUp()
+        now = 1781542800                                    # START
+        # Distance only shows with a receiver location, and it's one more column to fit.
+        self.site.api["/api/ui-config"] = {
+            "distance_enabled": True, "distance_unit": "mi", "track_link_provider": "example_track",
+            "track_link_fallback": "example_track", "track_link_providers": {"example_track": {
+                "label": "Example Track", "url": "http://track.example/{HEX_UPPER}", "reg_required": False}}}
+        plane = {"callsign": "DEMO123", "aircraft_type": "E3TF", "type_desc": "Boeing C-17A Globemaster III",
+                 "country": "United States", "speed": 499, "altitude": 33025, "distance": 149.6, "squawk": "1200",
+                 "seen_at": now - 90000, "year_built": 1998, "lat": 40.2, "lon": -90.0, "track": 90,
+                 "sighting_count": 1234}
+        mil = {**plane, "icao": "AE0001", "is_military": True, "mil_label": "MIL", "mil_color": "#ef4444"}
+        self.site.api["/api/live"] = {"aircraft": [mil], "last_updated": now,
+                                      "receiver": {"lat": 40.0, "lon": -90.0, "distance_unit": "mi"}}
+        self.site.api["/api/status"] = _status()
+        self.site.api["/api/military"] = {"aircraft": [{"icao": "AE0001", "latest": mil}], "special_aircraft": {}}
+        self.site.api["/api/watchlist"] = {"aircraft": [{"icao": "A00002", "latest": {
+            **plane, "icao": "A00002", "watchlist_label": "Demo label"}}]}
+        self.site.api["/api/search"] = {"ok": True, "total_count": 1, "rows": [{
+            "icao": "A00003", "last_callsign": "DEMO123", "aircraft_type": "B738", "country": "United States",
+            "aircraft_type_desc": "Boeing 737-800", "operator": "Example Airlines", "sighting_count": 1234,
+            "last_seen_at": now - 90000, "speed": 499, "altitude": 33025, "distance": 149.6, "squawk": "1200",
+            "year_built": 1998, "track_length_sec": 4000}]}
+        self.open("/")
+        self.advance(1000)
+        self.page.evaluate("document.documentElement.style.marginRight = '15px'")
+
+    def misfits(self, tab):
+        self.page.evaluate("t => go(t)", tab)
+        if tab == "search":
+            self.page.fill("#searchInput", "demo")
+            self.page.evaluate("runSearch()")
+        self.page.wait_for_selector(f"#p-{tab} .row-card, #p-{tab} .search-card")
+        bad = []
+        for width in self.WIDTHS:
+            self.page.set_viewport_size({"width": width, "height": 900})
+            got = self.page.evaluate("""tab => {
+                const d = document.documentElement, panel = document.getElementById('p-' + tab);
+                const grids = panel.querySelectorAll('.row-grid-header, .search-results-header, .row-card, .search-row-grid');
+                let over = 0;
+                for (const g of grids) {
+                    const edge = g.getBoundingClientRect().right - parseFloat(getComputedStyle(g).paddingRight);
+                    for (const c of g.children) if (c.offsetParent) over = Math.max(over, c.getBoundingClientRect().right - edge);
+                }
+                return {over: Math.round(over), page: d.scrollWidth - innerWidth, grids: grids.length}; }""", tab)
+            self.assertGreaterEqual(got["grids"], 2, "a header and a row")
+            # Beside the map (901 px and up) Live's list scrolls inside its own pane.
+            split = tab == "live" and width > 900
+            if (got["over"] > 0 and not split) or got["page"] > 0:
+                bad.append((width, got["over"], got["page"]))
+        return bad
+
+    def test_no_list_runs_off_the_right_edge(self):
+        for tab in ("military", "watchlist", "search", "live"):
+            with self.subTest(tab=tab):
+                self.assertEqual(self.misfits(tab), [], "(width, px past the row, px the page scrolls)")
+        self.assertEqual(self.errors, [])
+
+    def test_header_and_rows_show_the_same_columns(self):
+        for tab in ("military", "watchlist", "search", "live"):
+            self.misfits(tab)
+            for width in (390, 744, 880, 940, 1000, 1080, 1120, 1240, 1370, 1400, 1560):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                head, row, tracks = self.page.evaluate("""tab => {
+                    const p = document.getElementById('p-' + tab);
+                    const h = p.querySelector('.row-grid-header, .search-results-header');
+                    const r = p.querySelector('.row-card, .search-card .search-row-grid');
+                    const n = e => [...e.children].filter(c => getComputedStyle(c).display !== 'none').length;
+                    return [n(h), n(r), getComputedStyle(r).gridTemplateColumns.split(' ').length]; }""", tab)
+                self.assertEqual((head, row), (tracks, tracks), f"{tab} at {width} px")
+
+    def test_the_closed_details_panel_opens_inside_the_map(self):
+        self.page.set_viewport_size({"width": 1440, "height": 900})
+        self.page.click("#bLive .col-callsign")
+        self.advance(1000)
+        self.page.wait_for_timeout(400)                     # the slide-in runs on real time
+        box = self.page.evaluate("""() => {
+            const o = document.getElementById('radarOverlay').getBoundingClientRect();
+            const m = document.getElementById('liveMapPane').getBoundingClientRect();
+            return {open: document.getElementById('radarOverlay').classList.contains('open'),
+                    inside: o.left >= m.left && o.right <= m.right}; }""")
+        self.assertEqual(box, {"open": True, "inside": True})
+
+
+class TestPagesFitPhones(BrowserCase):
+    """v3.4.208: Stats, Performance and a rarely seen plane's page were wider than a phone."""
+
+    def fits(self, selector):
+        self.page.wait_for_selector(selector)
+        for width in range(340, 601, 20):
+            self.page.set_viewport_size({"width": width, "height": 900})
+            self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"{width} px")
+        self.assertEqual(self.errors, [])
+
+    def test_stats(self):
+        self.site.api["/api/live"] = _aircraft(1)
+        self.site.api["/api/status"] = _status()
+        self.open("/")
+        ids = self.page.evaluate("Object.keys(SECTION_HINTS)")
+        self.assertGreater(len(ids), 2)
+        self.site.api["/api/stats"] = {"enabled": True, "timezone": "America/Chicago", "cards": {"unique_today": 5},
+                                       "groups": [{"id": i, "label": "Coverage " + i, "cards": ["unique_today"]} for i in ids]}
+        self.page.evaluate("go('stats')")
+        self.fits(".stats-section-hint")
+
+    def test_performance(self):
+        report = _perf(table_sizes={"ok": True})
+        for t in report["tables"]:
+            t.update(rows=12_345_678, oldest_ts=1700000000, newest_ts=1781500000, span_days=943)
+        self.site.api["/api/perf/diagnostics"] = report
+        self.site.api["/api/status"] = _status()
+        self.open("/performance", settle=600)
+        self.fits(".tbl")
+
+    def test_a_rarely_seen_plane(self):
+        self.site.api["/api/live"] = {"aircraft": [], "receiver": {"lat": 40, "lon": -90, "distance_unit": "mi"}}
+        self.site.api["/api/status"] = _status()
+        self.site.api["/api/aircraft/A00001"] = {
+            "icao": "A00001", "mode": "sparse",
+            "first_seen_at": 1766421000, "last_seen_at": 1766421000,        # 22 Dec: the widest date
+            "sighting_count": 1, "recent_sightings": [], "callsigns": ["DEMO1"], "last_callsign": "DEMO1"}
+        self.site.api["/api/all/drill"] = {"ok": True, "total_count": 0, "sightings": []}
+        self.open("/aircraft/A00001", settle=600)
+        self.fits(".sparse-notice + .metrics-grid")
+
+
+class TestEmergencyWarningsAreAboutNow(BrowserCase):
+    """v3.4.208: Watchlist and Military keep each plane's last squawk for 30 days, so one that
+    left on 7700 kept the warning up for all of them."""
+
+    TABS = {"military": "#bMil", "watchlist": "#bWatch"}
+
+    def setUp(self):
+        super().setUp()
+        self.plane = {"icao": "AE0001", "callsign": "DEMO1", "squawk": "7700", "seen_at": 1781542800 - 9 * 86400,
+                      "sighting_count": 3, "watchlist_label": "Demo"}
+        for path in ("/api/military", "/api/watchlist"):
+            self.site.api[path] = {"aircraft": [{"icao": "AE0001", "latest": self.plane}], "special_aircraft": {}}
+        self.site.api["/api/status"] = _status()
+
+    def warned(self, tab):
+        return self.page.evaluate("""([tab, body]) => ({
+            tab: document.querySelector(`.tab[data-t="${tab}"]`).classList.contains('has-emergency'),
+            dot: !!document.querySelector(`.tab[data-t="${tab}"] .emergency-dot`),
+            pill: !!document.querySelector(`#p-${tab} .emerg-count-pill`),
+            row: !!document.querySelector(body + ' .row-emergency')})""", [tab, self.TABS[tab]])
+
+    def refresh(self):
+        self.page.evaluate("refresh()")
+        self.page.wait_for_timeout(300)
+
+    def test_an_old_emergency_squawk_is_not_a_warning(self):
+        self.site.api["/api/live"] = {"aircraft": [], "receiver": {}, "last_updated": 1781542800}
+        self.open("/")
+        self.refresh()
+        for tab, body in self.TABS.items():
+            with self.subTest(tab=tab):
+                self.assertEqual(self.warned(tab), {"tab": False, "dot": False, "pill": False, "row": False})
+                self.assertIn("7700", self.page.text_content(body + " .col-squawk"), "the row keeps its last squawk")
+
+    def test_it_warns_while_the_plane_is_here_and_clears_when_it_leaves(self):
+        here = {"aircraft": [{**self.plane, "icao": "ae0001"}], "receiver": {}, "last_updated": 1781542800}
+        self.site.api["/api/live"] = here
+        self.open("/")
+        self.refresh()
+        on = {"tab": True, "dot": True, "pill": True, "row": True}
+        for tab in self.TABS:
+            self.assertEqual(self.warned(tab), on, tab)
+        self.assertTrue(self.page.evaluate("document.querySelector('.tab[data-t=live]').classList.contains('has-emergency')"))
+        self.site.api["/api/live"] = {**here, "aircraft": []}
+        self.refresh()
+        for tab in self.TABS:
+            self.assertEqual(self.warned(tab), dict.fromkeys(on, False), tab)
+        self.assertEqual(self.errors, [])
+
+
 class TestBundledFonts(BrowserCase):
     """v3.4.188: the pages draw with the fonts that ship in static/fonts/, and none asks Google."""
 
