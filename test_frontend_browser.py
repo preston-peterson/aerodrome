@@ -818,6 +818,40 @@ class TestStatusCollectorCard(BrowserCase):
         text, _ = self.card(state="no_aircraft", warn=True, empty_seconds=372, receiver_hearing=None)
         self.assertNotIn("hearing", text)
 
+    def test_no_aircraft_points_at_the_time_setting(self):
+        text, _ = self.card(state="no_aircraft", warn=True, empty_seconds=372)
+        self.assertIn("If quiet spells are normal for your receiver, choose a longer time in "
+                      "Configuration → Receiver.", text)
+        self.assertEqual(self.page.get_attribute("#collectorCard .coll-note a", "href"), "/config#receiver")
+
+    def test_quiet_is_green_with_a_neutral_note(self):
+        text, light = self.card(state="quiet", ok=True, warn=False, error=None,
+                                empty_seconds=600, no_aircraft_limit_seconds=1800)
+        self.assertIn("Running, no aircraft right now", text)
+        self.assertIn("The receiver is answering, but it has reported no aircraft for 10 min. "
+                      "You’ll get a warning after 30 min.", text)     # one paragraph, per the mockup
+        self.assertIn("ok", light)
+        self.assertEqual(self.page.get_attribute("#collectorCard .coll-note", "class"), "coll-note quiet")
+        self.assertNotIn("turned off", text)
+
+    def test_quiet_names_a_stalled_message_counter(self):
+        text, _ = self.card(state="quiet", ok=True, warn=False, error=None,
+                            empty_seconds=600, no_aircraft_limit_seconds=1800, receiver_hearing=None)
+        self.assertNotIn("hearing", text)
+        text, _ = self.card(state="quiet", ok=True, warn=False, error=None,
+                            empty_seconds=600, no_aircraft_limit_seconds=1800, receiver_hearing=False)
+        self.assertIn("Its message count hasn’t moved either", text)
+
+    def test_quiet_never_warn_says_the_warning_is_off(self):
+        text, light = self.card(state="quiet", ok=True, warn=False, error=None,
+                                empty_seconds=7260, no_aircraft_limit_seconds=None)
+        for want in ("Running, no aircraft right now",
+                     "reported no aircraft for 2 h 1 min",
+                     "The warning for this is turned off (Configuration → Receiver)."):
+            self.assertIn(want, text)
+        self.assertIn("ok", light)
+        self.assertEqual(self.page.get_attribute("#collectorCard .coll-note a", "href"), "/config#receiver")
+
     def test_stale_receiver(self):
         text, light = self.card(state="receiver_stale", feed_static_seconds=250)
         for want in ("Receiver data not updating", "hasn’t changed for 4 min 10 s",
@@ -3307,6 +3341,78 @@ class TestConfigTakeoffsAndLandings(_ConfigPage):
         self.assertIsNotNone(self.page.query_selector('input[data-path="stats.groups.airports"]'))
         self.assertIn("Busiest airports, last 30 days", self.page.inner_text("body"))
         self.assertEqual(self.errors, [])
+
+
+class TestConfigNoAircraftWarning(_ConfigPage):
+    """Configuration → Receiver → "Warn about no aircraft": the approved list,
+    the auto option following the poll interval, and a saved number that isn't
+    on the list shown in time order so the page tells the truth."""
+
+    SEL = 'select[data-path="receiver.no_aircraft_warning"]'
+    AUTO = ["auto", "After 3 polls (3 minutes)"]      # _CONFIG poll_interval is 60
+
+    def open_receiver(self, saved=None, poll_interval=None):
+        cfg = json.loads(json.dumps(_CONFIG))
+        if poll_interval is not None:
+            cfg["receiver"]["poll_interval"] = poll_interval
+        if saved is not None:
+            cfg["receiver"]["no_aircraft_warning"] = saved
+        self.page.set_viewport_size({"width": self.WIDTH, "height": 900})
+        self.site.api["/api/config"] = cfg
+        self.site.api["/api/ntfy/status"] = _ntfy_status("not_installed")
+        self.site.api["/api/status"] = _status()
+        self.site.api["/api/notifications/stats"] = {"ok": True, "stats": None}
+        self.site.api["/api/notifications/recent"] = {"ok": True, "items": []}
+        self.open("/config")
+        self.advance(1000)
+        self.tab("receiver")
+        self.assertEqual(self.errors, [])
+
+    def options(self):
+        return self.page.eval_on_selector_all(self.SEL + " option",
+                                              "os => os.map(o => [o.value, o.textContent])")
+
+    def test_the_list_and_its_order(self):
+        self.open_receiver()
+        self.assertEqual(self.options(), [
+            self.AUTO,
+            ["10", "After 10 minutes"], ["30", "After 30 minutes"], ["60", "After 1 hour"],
+            ["180", "After 3 hours"], ["720", "After 12 hours"], ["0", "Never"],
+        ])
+        self.assertEqual(self.page.input_value(self.SEL), "auto")   # unset config shows auto
+
+    def test_the_auto_option_follows_the_poll_interval(self):
+        # exact times, not rounded guesses: 90 s is "90 seconds", 90 min is "90 minutes"
+        for pi, label in ((20, "After 3 polls (1 minute)"), (5, "After 3 polls (15 seconds)"),
+                          (30, "After 3 polls (90 seconds)"), (1800, "After 3 polls (90 minutes)")):
+            with self.subTest(poll_interval=pi):
+                self.open_receiver(poll_interval=pi)
+                self.assertEqual(self.options()[0], ["auto", label])
+
+    def test_an_unlisted_number_shows_in_order_and_stays_selected(self):
+        self.open_receiver(saved=45)
+        self.assertEqual(self.options(), [
+            self.AUTO,
+            ["10", "After 10 minutes"], ["30", "After 30 minutes"], ["45", "After 45 minutes"],
+            ["60", "After 1 hour"], ["180", "After 3 hours"], ["720", "After 12 hours"], ["0", "Never"],
+        ])
+        self.assertEqual(self.page.input_value(self.SEL), "45")
+
+    def test_a_saved_one_minute_reads_singular(self):
+        self.open_receiver(saved=1)
+        self.assertEqual(self.options()[1], ["1", "After 1 minute"])   # in order, and grammatical
+        self.assertEqual(self.page.input_value(self.SEL), "1")
+
+    def test_picks_round_trip_as_the_right_type_without_looking_changed(self):
+        self.open_receiver(saved=30)
+        self.page.select_option(self.SEL, "auto")
+        self.assertEqual(self.page.evaluate("getAt(workingConfig, 'receiver.no_aircraft_warning')"), "auto")
+        self.page.select_option(self.SEL, "0")
+        self.assertEqual(self.page.evaluate("getAt(workingConfig, 'receiver.no_aircraft_warning')"), 0)
+        self.page.select_option(self.SEL, "30")
+        self.assertEqual(self.page.evaluate("getAt(workingConfig, 'receiver.no_aircraft_warning')"), 30)
+        self.advance(250, step=100)
+        self.assertEqual(self.page.inner_text("#saveStatus"), "No unsaved changes")
 
 
 _CONTRAST_JS = """(sel) => {

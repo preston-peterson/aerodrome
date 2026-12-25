@@ -1,4 +1,4 @@
-# Version: 3.4.208
+# Version: 3.4.209
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -5037,14 +5037,18 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                 collector_check["error"] = str(e)
         # v3.4.178: name why writes stopped (see _collector_state). `ok` is now
         # "running"; the waiting states set `warn` and count as up for severity.
+        # "quiet" (an empty sky inside the configured warning time) counts as
+        # up without the warning: ok True, warn False, no error.
         _threshold = CONFIG["receiver"]["poll_interval"] * 3
-        _state = _collector_state(_ch, collector_check["ok"], _threshold)
+        _nal = _no_aircraft_limit(CONFIG.get("receiver"))
+        _state = _collector_state(_ch, collector_check["ok"], _threshold, _nal)
         _static = _ch.get("messages_static_seconds")
         collector_check.update({
-            "ok": _state == "running",
+            "ok": _state in ("running", "quiet"),
             "state": _state,
             "warn": _state in COLLECTOR_WARN_STATES,
             "threshold_seconds": _threshold,
+            "no_aircraft_limit_seconds": None if _nal is None else max(_nal, _threshold),
             "activity": _ch.get("activity"),
             "empty_seconds": _ch.get("empty_seconds"),
             "receiver_hearing": None if _static is None else _static < _threshold,
@@ -5052,6 +5056,8 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             "save_error": _ch.get("save_error"),
             "last_poll_seconds_ago": _ch.get("last_poll_seconds_ago"),
         })
+        if _state == "quiet":
+            collector_check["error"] = None
 
         # --- Web server check ---
         # If this endpoint responded, the server is up
@@ -14192,10 +14198,34 @@ COLLECTOR_WARN_STATES = {
 }
 
 
-def _collector_state(health: Dict[str, Any], writes_ok: bool, threshold: float) -> str:
+def _no_aircraft_limit(receiver: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Seconds an empty sky stays "quiet" before the Status page warns, from
+    `receiver.no_aircraft_warning`: 0 = auto (the 3-poll threshold stands in),
+    None = never warn, N = N minutes in seconds. Missing, empty, "auto", or
+    anything unreadable is the auto default — a hand-edited config that
+    doesn't parse must never silence the warning by accident."""
+    val = (receiver or {}).get("no_aircraft_warning", "auto")
+    if isinstance(val, str):
+        s = val.strip()
+        if s in ("", "auto"):
+            return 0
+        val = int(s) if s.isdecimal() else "unreadable"   # isdigit is true for "²", which int() refuses
+    if val is None:
+        return 0
+    if isinstance(val, bool) or not isinstance(val, int):
+        return 0
+    if val == 0:
+        return None
+    return val * 60 if 1 <= val <= 1440 else 0
+
+
+def _collector_state(health: Dict[str, Any], writes_ok: bool, threshold: float,
+                     no_aircraft_limit: Optional[int] = 0) -> str:
     """Why the collector is or isn't writing, for the Status page's Collector
     card. `health` is collector.get_collector_health(); `writes_ok` is "a row
-    was written within `threshold` seconds" (3 poll intervals).
+    was written within `threshold` seconds" (3 poll intervals);
+    `no_aircraft_limit` is _no_aircraft_limit's answer (seconds; 0 = auto,
+    None = never warn).
 
     Maintenance that has held collection up for a while comes first, even when
     the last write looks recent (the clock wait at boot: the newest row is
@@ -14203,7 +14233,14 @@ def _collector_state(health: Dict[str, Any], writes_ok: bool, threshold: float) 
     they aren't, the first cause that applies: the receiver keeps sending the
     same answer (a stopped decoder), fetching fails, storing fails, the
     receiver reports no aircraft, the collector isn't polling at all. With
-    none of those known it's "stalled"."""
+    none of those known it's "stalled".
+
+    An empty sky shorter than `no_aircraft_limit` (any length when it's None)
+    is "quiet" instead of "no_aircraft" — the receiver is answering, there's
+    just nothing up there, which is normal for some installations. But when
+    the last poll is known to be stale, no empty sky excuses the collector:
+    it's "not_polling" whatever the limit is (auto included) — a fault must
+    never grow quieter with time, or look like a quiet sky."""
     act = health.get("activity")
     if act and (not writes_ok or (act.get("seconds") or 0) >= threshold):
         return "paused"
@@ -14215,7 +14252,13 @@ def _collector_state(health: Dict[str, Any], writes_ok: bool, threshold: float) 
         return "receiver_error"
     if health.get("save_error"):
         return "save_error"
-    if health.get("empty_seconds") is not None:
+    empty = health.get("empty_seconds")
+    if empty is not None:
+        last_poll = health.get("last_poll_seconds_ago")
+        if last_poll is not None and last_poll > threshold:
+            return "not_polling"
+        if no_aircraft_limit is None or empty < no_aircraft_limit:
+            return "quiet"
         return "no_aircraft"
     last_poll = health.get("last_poll_seconds_ago")
     if last_poll is None:

@@ -1,5 +1,5 @@
 # =============================================================================
-# Version: 3.4.208
+# Version: 3.4.209
 # Aerodrome — Example/Reference Configuration
 # =============================================================================
 # This is the canonical default config shipped with each Aerodrome release.
@@ -22,6 +22,15 @@ receiver:
   port: 8080
   path: "/data/aircraft.json"
   poll_interval: 60          # Seconds between polls
+
+  # How long the sky may stay empty before the Status page turns amber.
+  # Some receivers have quiet spells — pick a longer time if that's normal
+  # for you. Options:
+  #   "auto" — warn after 3 polls (the default)
+  #   0      — never warn about no aircraft
+  #   1-1440 — warn after this many minutes
+  # Other problems (receiver offline, stopped decoder) still show as before.
+  no_aircraft_warning: auto
 
   # Receiver's physical location — used to compute distance to each aircraft.
   # Leave both as null to disable the Distance column.

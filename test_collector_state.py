@@ -27,6 +27,8 @@ os.environ.setdefault("AERODROME_NO_UPDATE_CHECK", "1")
 import collector
 import hexdb_resolver
 import server
+from config_validator import (LIVE_KEYS, RESTART_KEYS, _validate_no_aircraft_warning,
+                              requires_restart, validate_config)
 from schema_migrations import apply_schema_migrations
 
 REPO = Path(__file__).resolve().parent
@@ -288,8 +290,8 @@ def _h(**kw):
 class TestCollectorState(unittest.TestCase):
     T = 45
 
-    def state(self, writes_ok=False, **kw):
-        return server._collector_state(_h(**kw), writes_ok, self.T)
+    def state(self, writes_ok=False, limit=0, **kw):
+        return server._collector_state(_h(**kw), writes_ok, self.T, limit)
 
     def test_running(self):
         self.assertEqual(self.state(True), "running")
@@ -315,6 +317,32 @@ class TestCollectorState(unittest.TestCase):
         self.assertEqual(self.state(last_poll_seconds_ago=None, uptime_seconds=600), "not_polling")
         self.assertEqual(self.state(), "stalled")
 
+    def test_quiet_when_under_the_limit(self):
+        # empty_seconds strictly under the limit reads "quiet" (green), not "no_aircraft"
+        self.assertEqual(self.state(empty_seconds=372, limit=600), "quiet")
+        self.assertEqual(self.state(empty_seconds=599, limit=600), "quiet")
+
+    def test_no_aircraft_at_or_over_the_limit(self):
+        self.assertEqual(self.state(empty_seconds=600, limit=600), "no_aircraft")   # at
+        self.assertEqual(self.state(empty_seconds=601, limit=600), "no_aircraft")    # over
+
+    def test_never_warn_is_always_quiet(self):
+        # limit None (never) means any length of empty sky is "quiet"
+        self.assertEqual(self.state(empty_seconds=372, limit=None), "quiet")
+        self.assertEqual(self.state(empty_seconds=999999, limit=None), "quiet")
+
+    def test_a_stale_poll_wins_over_an_empty_sky(self):
+        # a fault must never grow quieter with time: with the last poll known
+        # stale, the empty sky is "not_polling" whatever the limit is
+        self.assertEqual(self.state(empty_seconds=10, last_poll_seconds_ago=371, limit=600), "not_polling")
+        self.assertEqual(self.state(empty_seconds=700, last_poll_seconds_ago=371, limit=600), "not_polling")
+        self.assertEqual(self.state(empty_seconds=10, last_poll_seconds_ago=371, limit=None), "not_polling")
+        self.assertEqual(self.state(empty_seconds=700, last_poll_seconds_ago=371), "not_polling")   # auto too
+
+    def test_auto_limit_never_quiet(self):
+        # limit 0 (auto) keeps today's behaviour: no_aircraft, never quiet
+        self.assertEqual(self.state(empty_seconds=10, limit=0), "no_aircraft")
+
     def test_waiting_states_are_warnings(self):
         sev, failing, reason = server._health_summary(
             {"receiver": True, "database": True, "collector": True, "webserver": True},
@@ -322,6 +350,67 @@ class TestCollectorState(unittest.TestCase):
             collector_warn=server.COLLECTOR_WARN_STATES["no_aircraft"])
         self.assertEqual((sev, failing, reason), ("warn", ["collector"], "the receiver reports no aircraft"))
         self.assertEqual(set(server.COLLECTOR_WARN_STATES), {"paused", "no_aircraft", "starting"})
+
+
+class TestNoAircraftLimit(unittest.TestCase):
+    """server._no_aircraft_limit: receiver.no_aircraft_warning → seconds
+    (0 = auto, None = never warn); anything unreadable is auto."""
+
+    def limit(self, value):
+        return server._no_aircraft_limit({"no_aircraft_warning": value})
+
+    def test_the_readable_values(self):
+        self.assertEqual(server._no_aircraft_limit({}), 0)          # key missing
+        self.assertEqual(server._no_aircraft_limit(None), 0)
+        self.assertEqual(self.limit("auto"), 0)
+        self.assertEqual(self.limit(" auto "), 0)
+        self.assertEqual(self.limit(None), 0)                       # key present but null
+        self.assertEqual(self.limit(""), 0)
+        self.assertIsNone(self.limit(0))                            # 0 = never
+        self.assertIsNone(self.limit("0"))
+        self.assertEqual(self.limit(1), 60)
+        self.assertEqual(self.limit(30), 1800)
+        self.assertEqual(self.limit("720"), 43200)                 # digit string, as a form round-trip
+        self.assertEqual(self.limit(1440), 86400)
+
+    def test_unreadable_values_fall_back_to_auto(self):
+        # a hand-edited config that doesn't parse must never silence the
+        # warning by accident (that's what an explicit 0 is for)
+        # "²" is a digit Python's str.isdigit accepts and int() refuses
+        for value in (True, False, 1.5, "5.5", "ten", "never", "-5", "0.5", "²", -1, 1441, 99999, [], {}):
+            self.assertEqual(self.limit(value), 0, repr(value))
+
+
+class TestNoAircraftWarningValidation(unittest.TestCase):
+    """config_validator: the same value set, refused on save rather than
+    guessed at read-time."""
+
+    def errs(self, value):
+        return _validate_no_aircraft_warning(value, "receiver.no_aircraft_warning")
+
+    def test_defaults_accepted(self):
+        for value in ("auto", " auto ", None, ""):
+            self.assertEqual(self.errs(value), [], repr(value))
+
+    def test_minutes_accepted_as_numbers_and_digit_strings(self):
+        for value in (0, 1, 10, 720, 1440, "0", "45", "1440"):
+            self.assertEqual(self.errs(value), [], repr(value))
+
+    def test_refused(self):
+        # "²" is a digit Python's str.isdigit accepts and int() refuses
+        for value in (True, False, 1.5, "5.5", "ten", "never", "²", -1, 1441, 99999, [], {}, object()):
+            self.assertEqual(len(self.errs(value)), 1, repr(value))
+
+    def test_live_key_not_restart(self):
+        self.assertIn("receiver.no_aircraft_warning", LIVE_KEYS)
+        self.assertNotIn("receiver.no_aircraft_warning", RESTART_KEYS)
+        self.assertFalse(requires_restart(["receiver.no_aircraft_warning"]))
+
+    def test_the_example_config_validates_with_the_key(self):
+        cfg = yaml.safe_load((REPO / "config.yaml.example").read_text())
+        self.assertEqual(cfg["receiver"]["no_aircraft_warning"], "auto")
+        cfg["receiver"]["no_aircraft_warning"] = 45
+        self.assertEqual(validate_config(cfg), [])
 
 
 class TestStatusEndpoint(_PollCase):
@@ -376,6 +465,42 @@ class TestStatusEndpoint(_PollCase):
         self.assertEqual((c["state"], c["warn"], c["receiver_hearing"]), ("no_aircraft", True, False))
         collector._messages_moved_at = t - 1
         self.assertTrue(self.status()["components"]["collector"]["receiver_hearing"])
+
+    def test_quiet_inside_the_warning_time_is_green(self):
+        # ten quiet minutes with the warning set to 30: not a problem, no warning
+        self.cfg["receiver"]["no_aircraft_warning"] = 30
+        self.write(600)
+        t = time.monotonic()
+        collector._last_poll_at = t
+        collector._empty_since = t - 600
+        s = self.status()
+        c = s["components"]["collector"]
+        self.assertEqual((c["state"], c["ok"], c["warn"], c["error"]), ("quiet", True, False, None))
+        self.assertEqual(c["no_aircraft_limit_seconds"], 1800)
+        self.assertEqual((s["severity"], s["failing"]), ("ok", []))
+        self.assertTrue(s["overall_ok"])
+
+    def test_the_same_emptiness_warns_on_auto(self):
+        # example config ships no_aircraft_warning: auto — today's behaviour
+        self.assertEqual(self.cfg["receiver"]["no_aircraft_warning"], "auto")
+        self.write(600)
+        t = time.monotonic()
+        collector._last_poll_at = t
+        collector._empty_since = t - 600
+        s = self.status()
+        c = s["components"]["collector"]
+        self.assertEqual((c["state"], c["ok"], c["warn"]), ("no_aircraft", False, True))
+        self.assertEqual(c["no_aircraft_limit_seconds"], c["threshold_seconds"])
+        self.assertEqual(s["severity"], "warn")
+
+    def test_never_warn_reports_the_limit_as_null(self):
+        self.cfg["receiver"]["no_aircraft_warning"] = 0
+        self.write(600)
+        t = time.monotonic()
+        collector._last_poll_at = t
+        collector._empty_since = t - 600
+        c = self.status()["components"]["collector"]
+        self.assertEqual((c["state"], c["ok"], c["no_aircraft_limit_seconds"]), ("quiet", True, None))
 
     def test_a_save_error_is_red(self):
         self.write(600)

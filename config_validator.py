@@ -10,7 +10,7 @@ Usage:
         # each error: {"path": "receiver.port", "message": "Must be 1-65535"}
         return error_response(errors)
 """
-# Version: 3.4.208
+# Version: 3.4.209
 
 import re
 import socket
@@ -142,6 +142,31 @@ def _validate_track_link_provider(value: Any, path: str) -> Errors:
         return [(path, "Must be a string")]
     if value not in TRACK_LINK_PROVIDERS:
         return [(path, f"Must be one of: {', '.join(TRACK_LINK_PROVIDERS)}")]
+    return []
+
+
+def _validate_no_aircraft_warning(value: Any, path: str) -> Errors:
+    # receiver.no_aircraft_warning: how long the sky may be empty before the
+    # Status page warns. Missing / None / "" / "auto" all mean the default
+    # (warn after 3 polls — exactly the behaviour from before this setting
+    # existed). A whole number is minutes, 1-1440; 0 never warns. Digit
+    # strings are accepted because a form round-trip can hand a number back
+    # as text; booleans, floats and other text are refused — they signal a
+    # hand-edit mistake, and guessing here could silently silence the
+    # warning or fire it on every quiet night.
+    if value is None or value == "" or (isinstance(value, str) and value.strip() == "auto"):
+        return []
+    if isinstance(value, bool):
+        return [(path, 'Use "auto", 0 (never warn), or a whole number of minutes (1-1440)')]
+    if _is_str(value):
+        v = value.strip()
+        if not v.isdecimal():   # isdigit is true for "²", which int() refuses
+            return [(path, 'Use "auto", 0 (never warn), or a whole number of minutes (1-1440)')]
+        value = int(v)
+    if not _is_int(value):
+        return [(path, 'Use "auto", 0 (never warn), or a whole number of minutes (1-1440)')]
+    if value < 0 or value > 1440:
+        return [(path, "Must be between 0 and 1440 minutes (0 = never warn)")]
     return []
 
 
@@ -308,6 +333,7 @@ def validate_config(cfg: Any) -> Errors:
         errs += _validate_longitude(r.get("longitude"), "receiver.longitude")
         errs += _validate_distance_unit(r.get("distance_unit", "mi"), "receiver.distance_unit")
         errs += _validate_track_link_provider(r.get("track_link_provider"), "receiver.track_link_provider")
+        errs += _validate_no_aircraft_warning(r.get("no_aircraft_warning"), "receiver.no_aircraft_warning")
         # Cross-field: if one of lat/lon is set, both must be
         if (r.get("latitude") is None) != (r.get("longitude") is None):
             errs.append(("receiver.latitude",
@@ -1064,6 +1090,9 @@ LIVE_KEYS = {
     "receiver.longitude",
     "receiver.distance_unit",
     "receiver.track_link_provider",
+    # /api/status reads the no-aircraft warning limit from CONFIG on every
+    # request — a change applies on the next status poll, no restart.
+    "receiver.no_aircraft_warning",
     "military.use_db_flags",
     "military.callsign_prefixes",
     "military.icao_prefixes",

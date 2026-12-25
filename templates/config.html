@@ -1,4 +1,4 @@
-<!-- Version: 3.4.208 -->
+<!-- Version: 3.4.209 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1326,6 +1326,10 @@ function onFieldChange(el) {
     } else {
         val = el.value;
     }
+    // The no-aircraft dropdown's values are "auto" or a minute count. Store
+    // the count as a Number — a saved 10 shown as "10" and picked again must
+    // not look changed (deepEqual of 10 vs "10" differs).
+    if (path === 'receiver.no_aircraft_warning' && val !== 'auto') val = Number(val);
     setAt(workingConfig, path, val);
     // Clear prior error for this field — will re-validate on save
     if (validationErrors[path]) {
@@ -1379,6 +1383,49 @@ function validateRetentionLive() {
     });
 }
 
+// The "Warn about no aircraft" dropdown on the Receiver tab. The saved value
+// is "auto" (3 polls — the behaviour from before this setting) or a number of
+// minutes (0 = never). The dropdown shows the truth for what the config
+// actually holds: a number that isn't one of the standard choices gets its
+// own option, placed in time order among them.
+const _NAW_STANDARD = [
+    {value: 10,  label: 'After 10 minutes'},
+    {value: 30,  label: 'After 30 minutes'},
+    {value: 60,  label: 'After 1 hour'},
+    {value: 180, label: 'After 3 hours'},
+    {value: 720, label: 'After 12 hours'},
+];
+
+function _nawMinutesLabel(m) {
+    return m === 1 ? 'After 1 minute' : `After ${m} minutes`;
+}
+
+function _nawAutoLabel() {
+    const pi = Number(getAt(workingConfig, 'receiver.poll_interval')) || 60;
+    const s = pi * 3;
+    // Say what it actually is: hours only when they divide evenly, minutes
+    // only when they divide evenly, seconds otherwise (30s polls -> 90s, not "2 minutes").
+    const dur = s % 3600 === 0 ? `${s / 3600} hour${s === 3600 ? '' : 's'}`
+                : s % 60 === 0 ? `${s / 60} minute${s === 60 ? '' : 's'}`
+                : `${s} second${s === 1 ? '' : 's'}`;
+    return `After 3 polls (${dur})`;
+}
+
+function noAircraftWarningOptions() {
+    const opts = [{value: 'auto', label: _nawAutoLabel()}];
+    const saved = getAt(workingConfig, 'receiver.no_aircraft_warning');
+    const times = _NAW_STANDARD.slice();
+    if (saved !== null && saved !== undefined && saved !== '' && saved !== 'auto'
+        && isFinite(Number(saved))) {
+        const mins = Number(saved);
+        if (mins !== 0 && !times.some(o => o.value === mins)) {
+            times.push({value: mins, label: _nawMinutesLabel(mins)});
+            times.sort((a, b) => a.value - b.value);
+        }
+    }
+    return opts.concat(times).concat([{value: 0, label: 'Never'}]);
+}
+
 // =============================================================================
 // Section: Receiver
 // =============================================================================
@@ -1394,6 +1441,7 @@ function sectionReceiver() {
             ${field({label:'Port', path:'receiver.port', type:'number', min:1, max:65535, placeholder:'8080'})}
             ${field({label:'Path', hint:'JSON endpoint', path:'receiver.path', placeholder:'/data/aircraft.json'})}
             ${field({label:'Poll interval', hint:'seconds between fetches (5-3600)', path:'receiver.poll_interval', type:'number', min:5, max:3600})}
+            ${field({label:'Warn about no aircraft', hint:'Time with no aircraft before the status turns amber. Pick a longer one if quiet spells are normal for you. Other problems still show as before.', path:'receiver.no_aircraft_warning', type:'select', options:noAircraftWarningOptions()})}
             ${field({label:'Latitude', hint:'-90 to 90, empty to disable distance column. Find your coords at <a href="https://www.latlong.net" target="_blank" rel="noopener noreferrer">latlong.net</a>', path:'receiver.latitude', type:'number', min:-90, max:90, step:'0.000001', placeholder:'e.g. 37.7749', required:false, nullable:true})}
             ${field({label:'Longitude', hint:'-180 to 180, empty to disable distance column', path:'receiver.longitude', type:'number', min:-180, max:180, step:'0.000001', placeholder:'e.g. -122.4194', required:false, nullable:true})}
             ${field({label:'Distance unit', path:'receiver.distance_unit', type:'select', options:[

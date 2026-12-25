@@ -19,6 +19,18 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.209] — 2026-12-25
+
+**You can choose how long the sky may stay quiet before Aerodrome warns you.** Until now the status dot turned amber after three polls without an aircraft (3 minutes at the default poll interval), with a pop-up on the Live tab. If your receiver often has quiet spells, that happened again and again with nothing wrong. A new setting, **Warn about no aircraft** under Configuration → Receiver, lets you wait 10 or 30 minutes, 1, 3 or 12 hours, or never be warned, and it takes effect as soon as you save. Until that time is up the status stays green, and the Collector card on the Status page reads "Running, no aircraft right now" and says how long it has been quiet and when you'd get a warning. If you don't change the setting, the warning comes when it always did, and other problems, such as a receiver that doesn't answer or a full disk, show as before. Before you choose Never, keep in mind that a failed antenna can look just like a quiet sky, and Aerodrome won't warn you about that one.
+
+**A collector that stops during a quiet spell now shows red.** The Status page could keep saying "No aircraft reported" in amber when Aerodrome had in fact stopped asking the receiver. It now says "Not polling" and what to do about it.
+
+### Behind the scenes
+
+- The setting is `receiver.no_aircraft_warning` in `config.yaml`: `auto` (three polls, the default), `0` (never), or any number of minutes from 1 to 1440. A number that isn't in the list appears on the Configuration page as its own choice.
+- The time counts from the first poll without aircraft, so restarting Aerodrome during a quiet spell starts it again.
+- In `/api/status`, the collector has a new state, `quiet`, and `no_aircraft_limit_seconds` says how long it waits before warning (`null` for never).
+
 ## [3.4.208] — 2026-12-22
 
 **The lists fit your screen, and an old emergency squawk no longer keeps the warning up.** On tablets, on phones held sideways and on many laptops, the Military, Watchlist, Search and Live lists were wider than the screen: the last columns ran past the edge of each row and the whole page scrolled sideways. Now the columns get tighter as the screen narrows, and then the less important ones step aside a few at a time. On a small tablet, for example, Military keeps the ICAO address, callsign, description, altitude, distance, last seen, Track and the + button. Anything hidden is still on the aircraft's own page, one click away. The Live tab also no longer scrolls sideways into empty space, and on phones the Stats tab, the Performance page and the page of a plane seen only a few times fit the screen too.

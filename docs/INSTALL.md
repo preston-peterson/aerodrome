@@ -1366,6 +1366,7 @@ editable on the Configuration page, in the tab named in the last column.
 | Key | Default | What it does | Configuration tab |
 |---|---|---|---|
 | `receiver.poll_interval` | `60` | Seconds between polls of the receiver (5-3600). | Receiver |
+| `receiver.no_aircraft_warning` | `auto` | How long the receiver may report no aircraft before the status turns amber: `auto` (3 polls), `0` (never warn), or a number of minutes (1-1440). Other problems still show as before. | Receiver |
 | `receiver.track_link_provider` | `airplanes_live` | Which external tracker the "Track ↗" links open: `airplanes_live`, `flightaware`, `flightradar24`, `airnavradar` or `planefinder`. | Receiver |
 | `web.allowed_hosts` | `""` | Extra host names you open Aerodrome by, comma-separated (see *Remote access*). | Web server |
 | `display.date_format` | `MDY` | Which slash-separated dates Search accepts: `MDY`, `DMY` or `ISO` (ISO dates always work). | Display |

@@ -1,4 +1,4 @@
-<!-- Version: 3.4.208 -->
+<!-- Version: 3.4.209 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -149,6 +149,12 @@ body { font-family:var(--font); background:var(--bg0); color:var(--t1); min-heig
 .coll-note { border-radius:6px; padding:8px 10px; margin-top:8px; font-size:12px; line-height:1.5; }
 .coll-note.warn { background:rgba(245,158,11,.08); border:1px solid rgba(245,158,11,.3); color:var(--amber-text); }
 .coll-note.bad { background:rgba(239,68,68,.08); border:1px solid rgba(239,68,68,.3); color:var(--red-text); }
+/* "Quiet" (an empty sky inside the configured warning time) is neutral: the
+   collector is fine, nothing is wrong. Surface colours only, so it reads in
+   both themes without claiming a status colour of its own; --bg3 sits one
+   step above the card's --bg2 so the note is still a note. */
+.coll-note.quiet { background:var(--bg3); border:1px solid var(--bdr); color:var(--t2); }
+.coll-note a { color:inherit; text-decoration:underline; }
 .coll-note p { margin:0; }
 .coll-note p + p { margin-top:6px; }
 .coll-note .raw { font-family:var(--mono); font-size:11px; opacity:.75; word-break:break-word; }
@@ -261,6 +267,7 @@ function _collEsc(v) {
 }
 const _COLL_LABEL = {
     running: 'Running', paused: 'Paused for maintenance', no_aircraft: 'No aircraft reported',
+    quiet: 'Running, no aircraft right now',
     receiver_error: 'Can’t read the receiver', save_error: 'Can’t save sightings',
     receiver_stale: 'Receiver data not updating', not_polling: 'Not polling',
     starting: 'Starting', stalled: 'Stalled',
@@ -300,7 +307,14 @@ function collectorCard(cc) {
     } else if (st === 'no_aircraft') {
         note = P(`The receiver is answering, but it has reported no aircraft for ${_collDur(cc.empty_seconds)}.`
                  + (cc.receiver_hearing === false ? ' Its message count hasn’t moved either, so it isn’t hearing anything.' : ''))
-             + P('If planes should be in range, open the receiver’s own map page. If that’s empty too, check the radio’s USB connection and restart the decoder (dump1090 or readsb).');
+             + P('If planes should be in range, open the receiver’s own map page. If that’s empty too, check the radio’s USB connection and restart the decoder (dump1090 or readsb).')
+             + P('If quiet spells are normal for your receiver, choose a longer time in <a href="/config#receiver">Configuration → Receiver</a>.');
+    } else if (st === 'quiet') {
+        note = P(`The receiver is answering, but it has reported no aircraft for ${_collDur(cc.empty_seconds)}.`
+                 + (cc.receiver_hearing === false ? ' Its message count hasn’t moved either, so it isn’t hearing anything.' : '')
+                 + (cc.no_aircraft_limit_seconds == null
+                    ? ' The warning for this is turned off (<a href="/config#receiver">Configuration → Receiver</a>).'
+                    : ` You’ll get a warning after ${_collDur(cc.no_aircraft_limit_seconds)}.`));
     } else if (st === 'receiver_error') {
         const n = cc.consecutive_failed_polls || 0;
         note = P(`${_collPolls(n)} couldn’t read the receiver:`)
@@ -331,7 +345,7 @@ function collectorCard(cc) {
                 <div class="row"><span class="row-lbl">Status</span><span class="row-val ${cls}">${_COLL_LABEL[st] || 'Stalled'}</span></div>
                 <div class="row"><span class="row-lbl">Last write</span><span class="row-val">${last}</span></div>
                 <div class="row"><span class="row-lbl">Throughput</span><span class="row-val">${tp}${tpn}</span></div>
-                ${note ? `<div class="coll-note ${cls}">${note}</div>` : ''}
+                ${note ? `<div class="coll-note ${st === 'quiet' ? 'quiet' : cls}">${note}</div>` : ''}
             </div>`;
 }
 
