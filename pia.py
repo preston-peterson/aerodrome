@@ -11,8 +11,8 @@ these addresses; it never tries to tell which aircraft is using one.
 import re
 from bisect import bisect_right
 
-# Built from the registry file of 2026-12-03: 50,426 addresses.
-SOURCE_DATE = "2026-12-03"
+# Built from the registry file of 2026-12-22: 50,426 addresses.
+SOURCE_DATE = "2026-12-22"
 
 _RANGES = """
 A00599 A005E3 A00615 A00617-A00619 A0061B-A0061E A00678 A0067C-A0067D A00693 A0069B

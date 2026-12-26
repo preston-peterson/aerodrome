@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Version: 3.4.210
+# Version: 3.4.211
 """
 main.py — Aerodrome ADS-B Tracker
 
@@ -47,6 +47,8 @@ from collector import (init_db, build_watchlist_lookup, fetch_and_store,
                        wait_for_plausible_clock)
 from server import get_app, prepare_backup_tmp, tighten_existing_private_files
 import airport_events
+import emergencies
+import faa_types
 import flights
 
 BASE_DIR = Path(__file__).parent
@@ -438,6 +440,9 @@ def run_collector(config: dict, stop_event: threading.Event):
     logger.info(f"Collector started — polling every {interval}s")
     ensure_lookup_indexes(config["data"]["db_file"])
     wait_for_plausible_clock(config["data"]["db_file"])
+    # v3.4.211: put right the type of US planes already in the history, once per
+    # copy of the FAA registry.
+    faa_types.start(config["data"]["db_file"], lambda p: _open_db_conn(p, timeout=30))
 
     # Track last-seen watchlist to detect changes and log them
     last_watchlist_sig = None
@@ -476,6 +481,9 @@ def run_collector(config: dict, stop_event: threading.Event):
             # v3.4.210: and count the flights in them, the same way.
             flights.fill_step(config["data"]["db_file"],
                               open_conn=lambda p: _open_db_conn(p, timeout=30))
+            # v3.4.211: and read the emergency squawks in them.
+            emergencies.fill_step(config["data"]["db_file"],
+                                  open_conn=lambda p: _open_db_conn(p, timeout=30))
         except Exception as e:
             logger.error(f"Collector error: {e}", exc_info=True)
         stop_event.wait(interval)

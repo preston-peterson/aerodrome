@@ -100,6 +100,16 @@ def render(records, built):
             + "\n".join(lines) + "\n")
 
 
+def download(path):
+    """Fetch the registry to `path`; returns it as a string."""
+    req = urllib.request.Request(gen_pia.REGISTRY_URL,
+                                 headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"})
+    with urllib.request.urlopen(req, timeout=300) as r, open(path, "wb") as f:
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+    return str(path)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--zip", help="ReleasableAircraft.zip; downloaded when not given")
@@ -109,12 +119,7 @@ def main(argv=None):
     with tempfile.TemporaryDirectory() as tmp:
         zip_path = args.zip
         if not zip_path:
-            zip_path = str(Path(tmp) / "ReleasableAircraft.zip")
-            req = urllib.request.Request(gen_pia.REGISTRY_URL,
-                                         headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"})
-            with urllib.request.urlopen(req, timeout=300) as r, open(zip_path, "wb") as f:
-                while chunk := r.read(1 << 20):
-                    f.write(chunk)
+            zip_path = download(Path(tmp) / "ReleasableAircraft.zip")
         records, built = aircraft_years(zip_path)
     text = render(records, built)
     out = Path(args.out)

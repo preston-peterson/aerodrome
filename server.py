@@ -1,4 +1,4 @@
-# Version: 3.4.210
+# Version: 3.4.211
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -40,10 +40,12 @@ from urllib.parse import urlsplit
 from designators import airline_name, aircraft_type_name
 from pia import is_pia
 import aircraft_age
+import emergencies as emergencies_mod
+import faa_types
 # v2.50.13: central DB-connection helper that applies tuning pragmas
 import tzwindow
 from search import owner_names, window_sources
-from collector import (_open_db_conn, aircraft_type_for, analyze_db, sync_watchlist_tails,
+from collector import (_open_db_conn, type_and_desc, analyze_db, sync_watchlist_tails,
                        watchlist_tail_map, watchlist_tail_status)
 # v2.79.0 (Phase 3 polish): centralized distance + bearing helpers.
 # Pre-v2.79.0 the haversine math was duplicated across four sites
@@ -2705,6 +2707,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                         mil_color = default_mil_color
                         mil_label = "MIL"
 
+                aircraft_type, type_desc = type_and_desc(ac, icao_up)
                 result.append({
                     "icao": icao_up,
                     "callsign": (ac.get("flight") or "").strip(),
@@ -2713,9 +2716,10 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                     "lon": lon,
                     "altitude": _to_number(ac.get("alt_baro") or ac.get("altitude") or ac.get("alt")),
                     # v3.4.138: feed `t`, else hexdb's type code — never
-                    # the feed's `type` (that's the message source).
-                    "aircraft_type": aircraft_type_for(ac, icao_up),
-                    "type_desc": ac.get("desc") or ac.get("description") or "",
+                    # the feed's `type` (that's the message source). v3.4.211:
+                    # the FAA's for a US plane the lookup has wrong.
+                    "aircraft_type": aircraft_type,
+                    "type_desc": type_desc,
                     "seen_at": int(time.time()),
                     "distance": _distance_from_receiver(lat, lon),
                     "is_military": is_mil,
@@ -2868,6 +2872,9 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             entry = dict(row)
             sighting_count = int(entry.pop("sighting_count") or 0)
             entry["distance"] = _distance_from_receiver(entry.get("lat"), entry.get("lon"))
+            # v3.4.211: a sighting stored before the type was corrected.
+            entry["aircraft_type"], entry["type_desc"] = faa_types.correct(
+                entry["icao"], entry["aircraft_type"], entry["type_desc"])
             _annotate_military(entry)
             _annotate_pia(entry)
             # v2.83.3: derive country from the ICAO 24-bit address (pure
@@ -2942,6 +2949,9 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             entry = dict(row)
             sighting_count = int(entry.pop("sighting_count") or 0)
             entry["distance"] = _distance_from_receiver(entry.get("lat"), entry.get("lon"))
+            # v3.4.211: a sighting stored before the type was corrected.
+            entry["aircraft_type"], entry["type_desc"] = faa_types.correct(
+                entry["icao"], entry["aircraft_type"], entry["type_desc"])
             _annotate_military(entry)
             _annotate_pia(entry)
             entry["sighting_count"] = sighting_count
@@ -2953,6 +2963,19 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             "last_updated": int(time.time()),
             "retention_days": days,
         }
+
+    # --- /api/emergencies (v3.4.211) ---
+    @app.get("/api/emergencies")
+    def get_emergencies():
+        conn = _open_db_conn(CONFIG["data"]["db_file"])
+        try:
+            found = emergencies_mod.listed(conn, CONFIG, int(time.time()))
+        finally:
+            conn.close()
+        for ev in found["emergencies"]:
+            _annotate_military(ev)
+            _annotate_pia(ev)
+        return dict(found, codes=emergencies_mod.CODES, last_updated=int(time.time()))
 
     # --- /api/all/drill ---
     # Fetch individual sightings for a specific ICAO within a window.

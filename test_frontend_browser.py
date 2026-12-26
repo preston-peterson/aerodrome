@@ -337,6 +337,108 @@ class TestLiveTick(BrowserCase):
         self.assertEqual(self.count_shown(), "1")
 
 
+class TestEmergenciesTab(BrowserCase):
+    """v3.4.211: the Emergencies tab. Red only while one is happening; each row says how it ended."""
+
+    T0 = 1781542800     # the page's clock: 2026-06-15 12:00 in Chicago
+
+    def one(self, icao, code, ago, lasted, **more):
+        e = {"icao": icao, "code": code, "meaning": {"7700": "General emergency", "7600": "Radio failure"}[code],
+             "started_at": self.T0 - ago, "ended_at": self.T0 - ago + lasted, "duration": lasted, "callsign": "DEMO1",
+             "start_altitude": 9000, "end_altitude": 9000, "next_squawk": None, "next_at": None, "landed": None,
+             "active": False, "brief": lasted < 60, "in_range": False, "carried_on": False, "trend": None, "replay": True,
+             "type_desc": "EXAMPLE <b>100</b>", "aircraft_type": "EX10", "registration": "", "is_military": False, "is_pia": False}
+        return {**e, **more}
+
+    def show(self, *rows, live=0, done=True):
+        self.site.api["/api/live"] = _aircraft(2)
+        for ac in self.site.api["/api/live"]["aircraft"][:live]:
+            ac["squawk"] = "7700"
+        self.site.api["/api/status"] = _status()
+        self.site.api["/api/emergencies"] = {
+            "emergencies": list(rows), "total": len(rows), "fill": {"done": done, "pct": 100 if done else 40, "since": self.T0 - 90 * 86400},
+            "codes": {"7700": "General emergency", "7600": "Radio failure", "7500": "Hijack"}}
+        self.open("/")
+        self.advance(1000)
+        self.page.click(".tab[data-t=emergencies]")
+        self.advance(500, 100)
+
+    def ends(self):
+        return self.page.eval_on_selector_all("#bEmerg .em-end", "els => els.map(e => e.textContent)")
+
+    def test_how_each_one_ended(self):
+        self.show(self.one("C0F001", "7700", 420, 420, active=True, in_range=True, trend="descending", end_altitude=4000),
+                  self.one("C0F002", "7700", 9000, 600),
+                  self.one("C0F003", "7600", 90000, 1200, landed={"airport": "KDEM", "name": "Demo Field", "runway": "36", "at": self.T0 - 88000}),
+                  self.one("C0F004", "7700", 180000, 600, next_squawk="2417", next_at=self.T0 - 179000, carried_on=True),
+                  self.one("C0F005", "7600", 280000, 600, next_squawk="7700", next_at=self.T0 - 279000), live=1)
+        ends = self.ends()
+        self.assertEqual(ends[:2], ["Still in range and descending", "Left range still on 7700"])
+        self.assertRegex(ends[2], r"^Landed at Demo Field \(KDEM\), runway 36, at \d+:\d\d")
+        self.assertEqual(ends[3:], ["Went back to 2417, then carried on out of range", "Changed to 7700"])
+        self.assertIn("5 emergencies since Mar 17, 2026", self.text("#emStats"))
+        self.assertIn("1 happening now", self.text("#emStats"))
+        self.assertIn("ground", self.text("#bEmerg .row-card:nth-child(3) .em-alt"))
+        self.assertEqual(self.page.get_attribute("#bEmerg .row-card:nth-child(2) .em-play a", "href"),
+                         f"/aircraft/C0F002?flight={self.T0 - 9000}")
+        self.assertIn("EXAMPLE <b>100</b>", self.text("#bEmerg .em-desc"))     # shown as text, not markup
+        self.assertEqual(self.errors, [])
+
+    def test_red_only_while_one_is_happening(self):
+        tab = ".tab[data-t=emergencies]"
+        self.show(self.one("C0F002", "7700", 9000, 600), live=1)
+        self.assertIn("has-emergency", self.page.get_attribute(tab, "class"))
+        self.assertEqual(self.text("#cEmerg"), "1")
+        self.site.api["/api/live"] = _aircraft(2)
+        self.advance(61000)
+        self.assertNotIn("has-emergency", self.page.get_attribute(tab, "class"))
+        self.assertFalse(self.page.is_visible("#cEmerg"))
+        self.assertEqual(self.page.locator(f"{tab} .emergency-dot").count(), 0)
+        self.assertEqual(len(self.ends()), 1)                                 # the history stays
+
+    def test_codes_and_the_short_ones(self):
+        self.show(self.one("C0F002", "7700", 9000, 600), self.one("C0F003", "7600", 9900, 600),
+                  self.one("C0F004", "7600", 9990, 0, next_squawk="1200", next_at=self.T0 - 9975))
+        self.assertEqual(len(self.ends()), 2)
+        self.assertIn("1 more lasted under a minute", self.text("#emBrief"))
+        self.page.click("#emBrief button")
+        self.assertEqual(len(self.ends()), 3)
+        self.page.click("#emBar .preset:nth-child(3)")
+        self.assertEqual(len(self.ends()), 2)
+        self.page.click("#emBar .preset:nth-child(4)")
+        self.assertIn("None with this code", self.text("#bEmerg"))
+        self.assertEqual(self.errors, [])
+
+    def test_before_the_first_one_and_when_it_cant_load(self):
+        self.show()
+        self.assertIn("No emergencies so far", self.text("#bEmerg"))
+        self.assertIn("Watching since Mar 17, 2026", self.text("#bEmerg"))
+        self.site.api["/api/emergencies"] = (500, "broken")
+        self.page.click(".tab[data-t=emergencies]")
+        self.advance(500, 100)
+        self.assertIn("No emergencies so far", self.text("#bEmerg"))           # keeps what it had
+        self.assertEqual(self.errors, [])
+
+    def test_fits_every_width(self):
+        for width in (390, 741, 768, 820, 901, 1101, 1280):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 800})
+                self.show(self.one("C0F001", "7700", 420, 420, active=True, in_range=True), self.one("C0F002", "7700", 9000, 600), live=1)
+                self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+                self.assertEqual(self.page.is_visible("#emHead"), width > 740)
+
+    def test_export(self):
+        self.show(self.one("C0F002", "7700", 9000, 600), self.one("C0F004", "7600", 9990, 0, next_squawk="1200", next_at=self.T0 - 9975))
+        for item, rows in ((1, 1), (2, 2)):
+            self.page.click("#emExport button")
+            with self.page.expect_download() as got:
+                self.page.click(f"#expMenu-emergencies .export-item:nth-child({item})")
+            lines = Path(got.value.path()).read_text().strip().split("\n")
+            self.assertTrue(lines[0].startswith("started_utc,"))
+            self.assertEqual(len(lines) - 1, rows)
+        self.assertIn("Left range still on 7700", lines[1])
+
+
 class TestLiveRowFocusesRadar(BrowserCase):
     """Clicking a Live row centres the radar on that aircraft. The row's own
     controls (ICAO link, Track link, watchlist button) and text selection

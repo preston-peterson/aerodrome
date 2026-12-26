@@ -1,4 +1,4 @@
-# Version: 3.4.210
+# Version: 3.4.211
 """
 collector.py — ADS-B data fetcher and classifier.
 
@@ -31,7 +31,9 @@ from type_classes import PISTON_TYPES, TURBOPROP_TYPES
 # v3.4.138: the shared hex→tail resolver queue. Imports nothing from this
 # module at load time (its worker imports collector lazily), so no cycle.
 import aircraft_age
+import faa_types
 import airport_events
+import emergencies
 import flights
 import hexdb_resolver
 # v3.4.150: the feeder's port is moved by Aerodrome's system helper.
@@ -1779,7 +1781,7 @@ _ICAO_CACHE: Dict[str, Optional[str]] = {}
 # v3.4.138: ICAO hex → hexdb ICAOTypeCode ('' = hexdb has none), filled
 # alongside _ICAO_CACHE by resolve_icao_to_tail and by _warm_type_codes.
 # Read with no I/O on the hot path (normalize, /api/live) — see
-# aircraft_type_for. In-memory only, like _ICAO_CACHE.
+# type_and_desc. In-memory only, like _ICAO_CACHE.
 _TYPE_CODE_CACHE: Dict[str, str] = {}
 
 # Counters for ICAO→tail resolver observability. Reset on process start.
@@ -2189,12 +2191,13 @@ def _hexdb_cache_write(conn, key: str, reg: Optional[str],
         if row:
             from categorize import classify
             desc, category = row
+            code, desc = faa_types.correct(key, type_code, desc)
             new_cat = (category if category == "military"
-                       else classify(type_code, desc, False))
+                       else classify(code, desc, False))
             conn.execute(
-                "UPDATE seen_aircraft SET aircraft_type = ?, category = ?, "
-                "fts_dirty = 1 WHERE icao = ?",
-                (type_code, new_cat, key),
+                "UPDATE seen_aircraft SET aircraft_type = ?, aircraft_type_desc = ?, "
+                "category = ?, fts_dirty = 1 WHERE icao = ?",
+                (code, desc, new_cat, key),
             )
 
 
@@ -3904,8 +3907,7 @@ def match_watchlist(aircraft: Dict, lookup: Dict) -> Optional[str]:
 
     # Model match — case-insensitive substring against type code and description
     if lookup.get("model_substrings"):
-        ac_type = aircraft_type_for(aircraft).lower()
-        ac_desc = (aircraft.get("desc") or aircraft.get("description") or "").lower()
+        ac_type, ac_desc = (x.lower() for x in type_and_desc(aircraft))
         for needle, label in lookup["model_substrings"]:
             if needle in ac_type or needle in ac_desc:
                 return label
@@ -4009,15 +4011,28 @@ def feed_owner(raw: Dict) -> str:
     return " ".join("".join(ch if ch.isprintable() else " " for ch in o).split())[:_OWNER_MAX_LEN]
 
 
-def aircraft_type_for(raw: Dict, icao: str = "") -> str:
+def _looked_up_type(raw: Dict, key: str) -> str:
     """Type designator for a feed record: the feed's own, else the hexdb
     type code already in memory. Never does I/O — _warm_type_codes and the
     resolver worker fill the cache off the hot path."""
-    code = feed_type_code(raw)
-    if code:
-        return code
+    return feed_type_code(raw) or (_TYPE_CODE_CACHE.get(key, "") if key else "")
+
+
+def type_and_desc(raw: Dict, icao: str = "") -> Tuple[str, str]:
+    """(type designator, description) for a feed record. v3.4.211: for a US
+    aircraft the FAA registry's when the lookup names another plane or none
+    (faa_types.py)."""
     key = icao or clean_icao_hex(raw.get("hex"))
-    return _TYPE_CODE_CACHE.get(key, "") if key else ""
+    return faa_types.correct(key, _looked_up_type(raw, key),
+                             raw.get("desc") or raw.get("description") or "", raw.get("year"))
+
+
+def _check_type_against_flight(conn, raw: Dict, ac: Dict) -> None:
+    """v3.4.211: when the FAA's type and the receiver's differ, let how it flies
+    say if the FAA's record is behind (faa_types.observe)."""
+    if faa_types.observe(ac["hex"], _looked_up_type(raw, ac["hex"]), ac["speed"], ac["altitude"], _engine_class):
+        faa_types.save_doubts(conn)
+        ac["aircraft_type"], ac["type_desc"] = type_and_desc(raw, ac["hex"])
 
 
 def _warm_type_codes(conn, raw_list: List) -> None:
@@ -4056,6 +4071,7 @@ def _warm_type_codes(conn, raw_list: List) -> None:
 
 def normalize(raw: Dict) -> Dict:
     """Convert raw receiver data into clean format."""
+    aircraft_type, type_desc = type_and_desc(raw)
     return {
         # v3.4.84: validated hex (only ~?[0-9A-F]{6}); '' if invalid, which the
         # caller's `if not ac["hex"]: continue` guard drops. See clean_icao_hex.
@@ -4065,8 +4081,8 @@ def normalize(raw: Dict) -> Dict:
         "lat": _to_number(raw.get("lat")),
         "lon": _to_number(raw.get("lon")),
         "altitude": _to_number(raw.get("alt_baro") or raw.get("altitude") or raw.get("alt")),
-        "aircraft_type": aircraft_type_for(raw),
-        "type_desc": raw.get("desc") or raw.get("description") or "",
+        "aircraft_type": aircraft_type,
+        "type_desc": type_desc,
         # Squawk is a 4-digit octal transponder code as a string, e.g. "1200".
         # Normalized to uppercase zero-padded 4 chars. Invalid/missing → "".
         "squawk": _normalize_squawk(raw.get("squawk")),
@@ -4429,6 +4445,7 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
             ac = normalize(raw)
             if not ac["hex"]:
                 continue
+            _check_type_against_flight(conn, raw, ac)
 
             # Store in all_sightings
             conn.execute("""
@@ -4977,6 +4994,9 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
     # v3.4.210: each aircraft's flight carries on, or its next one starts
     # (flights.py). Same transaction; never raises.
     flights.on_poll(conn, stored_points, now)
+    # v3.4.211: the planes on an emergency squawk (emergencies.py). The same.
+    emergencies.on_poll(conn, [(icao, _last_squawk_by_icao.get(icao, ""), callsign, altitude)
+                               for icao, callsign, _, _, altitude in stored_points], now)
 
     conn.commit()
     conn.close()

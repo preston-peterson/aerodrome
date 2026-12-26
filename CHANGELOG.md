@@ -19,6 +19,26 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.211] — 2026-12-26
+
+**US planes show the type they really are, and a new Emergencies tab keeps every emergency squawk.** A receiver looks up each plane's type by its address, and a US plane's address goes with its registration number. When a number moves to another plane, the lists receivers use can go on naming the old one, so a small home-built could show up as a business jet. Aerodrome now comes with the FAA's own record of what each US-registered plane is. When the receiver names a different type, or none at all, the FAA's is used: on the Live, Watchlist and Military tabs, in Search, on the plane's own page, and for the map's silhouettes.
+
+**Planes already in your history are corrected too.** That happens once, when Aerodrome starts after the update, and again whenever an update brings a newer copy of the FAA's list. On one receiver that has seen about 30,000 planes, 753 got a corrected type and 149 that had none got one. Sightings already saved keep the type they were saved with.
+
+The receiver's type stays when the FAA's name for the plane isn't specific enough to tell, when the plane is newer than the copy, and when it keeps flying faster or higher than the FAA's type can. Planes registered in other countries aren't affected. If you follow a type on your watchlist, it now matches the planes that really are that type.
+
+**The Emergencies tab lists every time a plane in range squawked 7700 (general emergency), 7600 (radio failure) or 7500 (hijack).** Each one says when it was, how long it lasted, and what the plane did next: where it landed, the code it went back to, or that it left range still on the emergency code. **Replay** plays that flight back on the map while its sightings are still kept. The tab turns red, with a count, only while an emergency is happening. Ones that lasted under a minute are usually a pilot dialing past the code, so they're tucked away behind "Show them". The buttons at the top pick one code, and **Export** saves the list as a CSV.
+
+After the update Aerodrome looks through the sightings you already have for past emergencies. From then on they're kept for good, even after the sightings themselves age out.
+
+### Behind the scenes
+
+- `faa_types.csv` holds the ICAO type code of 232,441 US-registered planes, made by `scripts/gen_faa_types.py` from the FAA aircraft registry and ICAO's list of type codes. `faa_types.py` has the rule for when it's used. Models that can't be matched with confidence are left out, so the receiver's type stays for those.
+- The build years, the privacy (PIA) addresses and the new types come from the same FAA registry, and all three were rebuilt from the copy of December 22, 2026. From now on a release is stopped if any of them is more than 30 days old, so an up-to-date Aerodrome stays close to the FAA's records.
+- A new table, `emergencies` (schema version 25), has one small row per emergency. The collector writes it in the same transaction as the sightings, and it is never pruned. The rule is in `emergencies.py`: a plane that dials away and is back on the same code within 10 minutes has one emergency, not two.
+- `/api/emergencies` is new; API.md has the fields.
+- Demo mode no longer invents planes with US civil addresses, because those belong to real aircraft.
+
 ## [3.4.210] — 2026-12-25
 
 **Every sightings count now also says how many flights it adds up to.** Aerodrome records a sighting each time it checks your receiver, so one plane passing over once can add dozens. The number was right, but it didn't tell you whether a plane had come by once or twenty times. Now the number of flights is beside it. On an aircraft's page the Sightings tile reads "277" with "on 14 flights" under it. On the Military and Watchlist tabs each plane's count has "3 flights" on the line below, and the total at the top reads "826 total sightings on 17 flights". In Search it's under each plane's sightings, and with a date range picked it counts the flights in that range. Every sightings number is still there, unchanged.

@@ -61,7 +61,7 @@ The throughline has been "build the tool you want to use yourself, not the produ
 
 # What it does
 
-The main tracker interface has five tabs across the top.
+The main tracker interface has six tabs across the top.
 
 :::feature
 Live: what's in the sky right now — a sortable list beside a live radar map, refreshing every few seconds. The list shows ICAO, callsign, type, altitude, speed and distance, with military aircraft highlighted and watchlist entries tagged. The map draws each contact as its aircraft type's silhouette, coloured by altitude, pointing where it's heading and sized by aircraft class (a plain arrow, or a rotor disc for a helicopter, for the few types without one), with red military and amber watchlist rings, receiver range rings, an optional max-range coverage outline, per-aircraft trails, a weather-radar overlay, and the nearby airports (their code, and their runways when zoomed in; click a code for that airport's takeoffs and landings today, and its full page: a year of takeoffs and landings a day, its busiest hours, runway use and who visits, its runways and radio frequencies, and links to its charts, including the FAA's plates for US airports). Click a plane — on the map or in the list — for an in-place panel with its registered owner, when it took off from a nearby airport, live telemetry, a photo of the airframe, and a link to full details; the map itself can be docked to any side of the split.
@@ -73,6 +73,10 @@ Watchlist: aircraft you've flagged to follow. Add by ICAO, callsign prefix, or a
 
 :::feature
 Military: auto-detected military flights based on hex ranges, callsign prefixes, special-aircraft lists and your receiver's own military flags. Shows every military aircraft seen in your retention window, with special-category labels (AWACS, refueling, VIP transport, etc.) where applicable.
+:::
+
+:::feature
+Emergencies: every time a plane in range squawked 7700 (general emergency), 7600 (radio failure) or 7500 (hijack), kept for good. Each one says when, how long, and what the plane did next: where it landed, the code it went back to, or that it left range still on it. The tab is red only while one is happening.
 :::
 
 :::feature

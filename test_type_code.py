@@ -56,12 +56,12 @@ class TestFeedTypeCode(unittest.TestCase):
                 self.assertEqual(collector.feed_type_code(raw), "")
 
     def test_hexdb_code_fills_in_when_feed_has_none(self):
-        collector._TYPE_CODE_CACHE["A1B2C3"] = "A321"
-        self.assertEqual(collector.aircraft_type_for(
-            {"hex": "a1b2c3", "type": "adsb_icao"}), "A321")
+        collector._TYPE_CODE_CACHE["C1B2C3"] = "A321"
+        self.assertEqual(collector.type_and_desc(
+            {"hex": "c1b2c3", "type": "adsb_icao"})[0], "A321")
         # The feed's own code wins over hexdb's.
-        self.assertEqual(collector.aircraft_type_for(
-            {"hex": "a1b2c3", "t": "A20N"}), "A20N")
+        self.assertEqual(collector.type_and_desc(
+            {"hex": "c1b2c3", "t": "A20N"})[0], "A20N")
 
     def test_normalize_stock_readsb_record(self):
         ac = collector.normalize({"hex": "a1b2c4", "type": "mlat",

@@ -4,7 +4,7 @@ Helper scripts that don't run as part of the Aerodrome service. Everything
 here is developer / maintainer tooling, safe to ignore at runtime.
 
 The release tooling (`screenshots.py`, `check_release_zip.py`,
-`check_installers.py`, `check_docs.py`, `build_overview_pdf.py`,
+`check_installers.py`, `check_faa_data.py`, `check_docs.py`, `build_overview_pdf.py`,
 `tech_debt_audit.py`, `package-release.sh`, `publish-release.sh`) is in the
 repository only: the release download leaves it out (`.gitattributes`).
 
@@ -102,6 +102,23 @@ import from it (third-party packages are stubbed). Exit `0` = imports, `1` = a
 module is missing or fails to import, `2` = usage or unreadable zip.
 `package-release.sh` runs it on every build and in `--verify`, so a module that
 isn't in git can't ship silently.
+
+## `check_faa_data.py`
+
+`faa_types.csv` (what type a US plane is), `faa_years.csv` (when it was built)
+and `pia.py` (the FAA's privacy addresses) come from the FAA aircraft registry
+and only change when a release brings new ones. This is a **required** step of
+every `bump-version.sh` run, with no skip flag: it stops the release when one of
+them was built from a registry copy more than 30 days old. It reads the date in
+each file and never uses the network.
+
+```bash
+python3 scripts/check_faa_data.py            # how old each one is; exit 1 when too old
+python3 scripts/check_faa_data.py --refresh  # download the registry once (75 MB), rebuild all three
+```
+
+`--refresh` needs `scripts/doc8643.csv`, a local copy of ICAO's type list that
+isn't in the repository (`scripts/shape_coverage.py --update-cache` fetches it).
 
 ## `check_installers.py`
 

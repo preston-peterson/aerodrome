@@ -351,12 +351,14 @@ class Fleet:
             # exercised at the configured fraction.
             hex_int = self.rng.randint(0xAE0000, 0xAFFFFF)
         else:
-            # Avoid the military range for civilian generation —
-            # otherwise our military_fraction lies. Anything else
-            # in the 24-bit space is fair game.
+            # Avoid the US block for civilian generation: its military part,
+            # otherwise our military_fraction lies, and the rest because those
+            # are real planes, and Aerodrome shows a US address as the type and
+            # build year the FAA has for it. Anything else in the 24-bit space
+            # is fair game.
             while True:
                 hex_int = self.rng.randint(0x100000, 0xFFFFFE)
-                if not (0xAE0000 <= hex_int <= 0xAFFFFF):
+                if not (0xA00000 <= hex_int <= 0xAFFFFF):
                     break
         hex_str = f"{hex_int:06x}"
 

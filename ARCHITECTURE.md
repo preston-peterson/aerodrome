@@ -44,6 +44,7 @@ The collector thread polls your local ADS-B receiver every N seconds (default 60
 | `schema_migrations.py` | Versioned schema migrations |
 | `designators.py` | ICAO aircraft type + airline lookup tables |
 | `airport_events.py` | Takeoff, landing and touch-and-go detection from the positions the collector stores, plus the one-time backfill from stored sightings |
+| `emergencies.py` | The history of emergency squawks (7700, 7600, 7500) for the Emergencies tab: kept per poll, plus the one-time read of the stored sightings, and how each one ended |
 | `flights.py` | What one flight is (a stretch in range), the aircraft page's list of them, and each aircraft's flight count: kept per poll, plus the one-time count of the stored history |
 | `airport_traffic.py` | Which aircraft in view are arriving at or departing from one airport (on approach, expected by habit, departed), from the recorded takeoffs and landings and stored positions: the Live airport filter, the airport panel's "Coming in" list and the board's `?airport=` |
 | `airports.py` | Airports near the receiver for the map layer and the takeoff/landing detector, read from `static/airports.json` |
@@ -57,6 +58,7 @@ The collector thread polls your local ADS-B receiver every N seconds (default 60
 | `photo_resolver.py` | Aircraft photo lookup, cached in `photo_cache` |
 | `pia.py` | The FAA's Privacy ICAO Addresses, for the PIA mark (generated from the FAA aircraft registry by `scripts/gen_pia.py`) |
 | `aircraft_age.py` | How old a plane is: its build year (the FAA's for a US plane, else the feed's `year`) and a US plane's airworthiness certificate date, read from `faa_years.csv` (generated from the FAA aircraft registry by `scripts/gen_faa_years.py`) |
+| `faa_types.py` | A US plane's type from the FAA registry when the receiver's lookup names another plane or none, read from `faa_types.csv` (generated from the FAA aircraft registry and ICAO DOC 8643 by `scripts/gen_faa_types.py`) |
 | `route_resolver.py` | Callsign to flight-route lookup against adsb.lol's standing data, cached in `route_cache` |
 | `search.py` | Search backend: query parser and SQL builder |
 | `slow_query_log.py` | In-memory ring of slow queries for the diagnostics page |
@@ -217,6 +219,7 @@ The SQLite tables are defined across `collector.py::init_db()` and the versioned
 
 **Per-aircraft summary:**
 - **`seen_aircraft`** — per-ICAO summary row: first-seen timestamp, last-seen timestamp, callsign, type, registration, country, etc. Used for "today's new aircraft" counts and the aircraft detail page. Has a paired `seen_aircraft_fts` FTS5 virtual table for full-text search.
+- **`emergencies`** — one small row per emergency squawk (the plane, the code, its first and last sighting on it, the altitudes, the code it changed to), written by `emergencies.py` (schema migration v25). Never pruned.
 - **`aircraft_flights`** — one small row per flight (when it came into range and when it left), written by `flights.py` (schema migration v24), for the flight counts beside the sightings counts. Never pruned.
 
 **Aggregations and analytics:**

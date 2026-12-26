@@ -1,4 +1,4 @@
-<!-- Version: 3.4.210 -->
+<!-- Version: 3.4.211 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1351,6 +1351,43 @@
             background: rgba(239,68,68,0.12); color: var(--red-text);
             font-family: var(--font); vertical-align: middle;
         }
+        /* v3.4.211: the Emergencies tab. Rows are .row-card like the other lists. */
+        .em-grid {
+            display: grid; gap: 14px; align-items: start;
+            grid-template-columns: 132px 142px 150px minmax(150px,1fr) 130px minmax(190px,1.15fr) 74px;
+        }
+        .em-grid small { display: block; font-weight: 400; font-size: 11px; color: var(--t2); margin-top: 3px; font-family: var(--mono); }
+        .em-code { color: var(--red-text); font-weight: 600; font-size: 13px; }
+        .em-grid .em-code small { font-family: var(--font); }
+        .em-id a { color: var(--cyan); text-decoration: none; font-size: 16px; }
+        .em-id a:hover, .em-play a:hover { text-decoration: underline; }
+        .em-id .sp-label { margin-left: 6px; vertical-align: 2px; }
+        .row-card .em-desc, .row-card .em-end { font-family: var(--font); font-size: 12.5px; line-height: 1.45; }
+        .em-play a { color: var(--cyan); text-decoration: none; white-space: nowrap; }
+        .em-now { color: var(--red-text); font-weight: 600; }
+        .em-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+        .em-brief { margin-top: 10px; font-size: 12px; color: var(--t2); font-family: var(--font); }
+        .em-brief button { background: none; border: 0; padding: 0; font: inherit; color: var(--cyan); cursor: pointer; }
+        .row-card.em-short { opacity: .62; }
+        @media (max-width: 1100px) {
+            .em-grid { grid-template-columns: 118px 128px 128px minmax(120px,1fr) minmax(170px,1.2fr) 74px; gap: 12px; }
+            .em-grid .em-alt { display: none; }
+        }
+        @media (max-width: 900px) {
+            .em-grid { grid-template-columns: 104px 106px 118px minmax(90px,1fr) minmax(130px,1.2fr) 72px; gap: 10px; }
+        }
+        @media (max-width: 740px) {
+            .row-grid-header.em-grid { display: none; }
+            .row-card.em-grid { grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 12px; }
+            .em-grid .em-code { grid-area: 1/1; }
+            .em-grid .em-when { grid-area: 1/2; text-align: right; }
+            .em-grid .em-id { grid-area: 2/1; }
+            .em-grid .em-play { grid-area: 2/2; text-align: right; align-self: center; }
+            .em-grid .em-desc { grid-area: 3/1/4/3; color: var(--t2); }
+            .em-grid .em-end { grid-area: 4/1/5/3; }
+            .em-grid .em-id small { display: inline; margin-left: 8px; }
+            .em-id a { font-size: 15px; }
+        }
         .sp-label { font-family: var(--font); font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: 2px 6px; border-radius: 3px; margin-left: 4px; white-space: nowrap; }
         .wl-label { font-family: var(--font); font-size: 11px; font-weight: 500; color: var(--amber-text); }
         /* v2.57.0: chip-shaped watchlist annotation. Used in the same
@@ -2590,6 +2627,7 @@
         <div class="tab on" data-t="live" onclick="go('live')">Live <span class="badge" id="cLive">0</span></div>
         <div class="tab" data-t="watchlist" onclick="go('watchlist')">Watchlist <span class="badge" id="cWatch">0</span></div>
         <div class="tab" data-t="military" onclick="go('military')">Military <span class="badge" id="cMil">0</span></div>
+        <div class="tab" data-t="emergencies" onclick="go('emergencies')">Emergencies <span class="badge" id="cEmerg" style="display:none">0</span></div>
         <div class="tab" data-t="stats" id="tab-stats" onclick="go('stats')" style="display:none">Stats</div>
         <div class="tab" data-t="search" onclick="go('search')">Search</div>
     </div>
@@ -2821,6 +2859,28 @@
         <span class="col-wl" style="text-align:center">WL</span>
     </div>
     <div class="row-card-list" id="bMil"></div>
+</div>
+
+<!-- ======== EMERGENCIES (v3.4.211) ======== -->
+<div class="panel" id="p-emergencies">
+    <div class="tab-actions">
+        <div class="stats-bar" id="emStats"></div>
+        <div style="margin-left:auto">
+            <div class="export-wrap" id="emExport" style="display:none">
+                <button class="btn btn-ghost" onclick="toggleExport('emergencies', event)">Export ▾</button>
+                <div class="export-menu" id="expMenu-emergencies">
+                    <div class="export-item" onclick="exportEmergencies(false)">The list as shown</div>
+                    <div class="export-item" onclick="exportEmergencies(true)">Every one, the short ones too</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="em-bar" id="emBar"></div>
+    <div class="row-grid-header em-grid" id="emHead">
+        <span>When</span><span>Code</span><span>Aircraft</span><span>Description</span><span class="em-alt">Altitude</span><span>How it ended</span><span></span>
+    </div>
+    <div class="row-card-list" id="bEmerg"></div>
+    <div class="em-brief" id="emBrief"></div>
 </div>
 
 <!-- ======== STATS ======== -->
@@ -3144,6 +3204,7 @@ function go(t) {
     document.querySelectorAll('.tab').forEach(e => e.classList.toggle('on', e.dataset.t===t));
     document.querySelectorAll('.panel').forEach(e => e.classList.toggle('on', e.id===`p-${t}`));
     if (t==='search') _searchOnOpen();
+    if (t==='emergencies') fetchEmergencies();
     // v3.5.0 (radar): start/stop the faster live-map poll + fix map sizing
     // when entering/leaving the Live tab (Leaflet can't measure a hidden
     // container, so invalidateSize must run once the panel is visible).
@@ -4054,6 +4115,7 @@ async function _fetchLiveOnce(){
             : `${D.live.length.toLocaleString()} aircraft currently visible`;
         _afPaint();
         applyTabEmergencyState('live', 'cLive', document.getElementById('liveStats'));
+        _emTabState();
         document.getElementById('ts').textContent=fmtTime(liveJ.last_updated);
         render('live');
         // v3.5.0 (radar): feed the live map from the same /api/live payload
@@ -5959,6 +6021,122 @@ async function fetchWatchlist(){
         render('watchlist');
         evaluateWatchlistAlert();
     }catch(e){console.error(e);}
+}
+
+// =========================================================================
+// Emergencies tab (v3.4.211): every emergency squawk so far, from /api/emergencies.
+// Red, with a count, only while a plane in range is on one of the codes.
+// =========================================================================
+let _em = null, _emCode = '', _emShort = false;     // the answer, the code picked ('': all), short ones shown
+
+function _emTabState(){
+    const tab = document.querySelector('.tab[data-t="emergencies"]');
+    const badge = document.getElementById('cEmerg');
+    const n = (D.live || []).filter(ac => isEmergencySquawk(ac.squawk)).length;
+    tab.classList.toggle('has-emergency', n > 0);
+    badge.textContent = n;
+    badge.style.display = n ? '' : 'none';
+    let dot = tab.querySelector('.emergency-dot');
+    if(n && !dot){
+        dot = document.createElement('span');
+        dot.className = 'emergency-dot';
+        tab.insertBefore(dot, tab.firstChild);
+    } else if(!n && dot) dot.remove();
+}
+
+async function fetchEmergencies(){
+    try{
+        const r = await fetch('/api/emergencies');
+        if(!r.ok) throw new Error(`HTTP ${r.status}`);
+        _em = await r.json();
+    }catch(e){
+        console.error(e);
+        if(!_em) document.getElementById('bEmerg').innerHTML = '<div class="empty">The list didn\'t load. Trying again in a minute.</div>';
+        return;
+    }
+    renderEmergencies();
+}
+
+function _emWhen(ts){
+    const text = fmtTime(ts);
+    return new Date(ts * 1000).toDateString() === new Date().toDateString() ? `Today ${text}` : text;
+}
+function _emLasted(sec){
+    if(sec < 60) return 'under a minute';
+    const min = Math.round(sec / 60);
+    return min < 120 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+// What the plane did next, in words. Plain text: the caller escapes it.
+function _emEnd(e){
+    const landed = e.landed && `${e.landed.name || e.landed.airport}${e.landed.name ? ` (${e.landed.airport})` : ''}`
+        + `${e.landed.runway ? `, runway ${e.landed.runway}` : ''}, at ${formatTime(new Date(e.landed.at * 1000))}`;
+    if(e.active) return 'Still in range' + ({climbing: ' and climbing', descending: ' and descending', level: ' and level'}[e.trend] || '');
+    if(landed && (!e.next_at || e.landed.at <= e.next_at)) return `Landed at ${landed}`;
+    if(e.next_squawk){
+        if(isEmergencySquawk(e.next_squawk)) return `Changed to ${e.next_squawk}`;
+        return `Went back to ${e.next_squawk}` + (landed ? `, then landed at ${landed}`
+            : e.in_range ? ', still in range' : e.carried_on ? ', then carried on out of range' : '');
+    }
+    return e.in_range ? 'Still in range, but no longer sending a code' : `Left range still on ${e.code}`;
+}
+function _emAltitude(e){
+    if(e.start_altitude == null) return '—';
+    if(!e.active && e.landed && (!e.next_at || e.landed.at <= e.next_at)) return `${fmtAlt(e.start_altitude)}<small>↓ ground</small>`;
+    const change = e.end_altitude - e.start_altitude;
+    return `${fmtAlt(e.start_altitude)}<small>${change <= -300 ? '↓' : change >= 300 ? '↑' : '→'} ${e.active ? 'now ' : ''}${fmtAlt(e.end_altitude)}</small>`;
+}
+function _emShown(all){
+    return (_em ? _em.emergencies : []).filter(e => all || ((!_emCode || e.code === _emCode) && (_emShort || !e.brief)));
+}
+
+function _emRow(e){
+    const id = escapeHtml(e.icao), color = escapeHtml(e.mil_color || '#ef4444');
+    const mil = e.is_military ? `<span class="sp-label" style="background:${color}20;color:${color}">${escapeHtml(e.mil_label || 'MIL')}</span>` : '';
+    const when = e.active
+        ? `<span class="em-now">● Now</span><small>started ${formatTime(new Date(e.started_at * 1000))}, ${_emLasted(e.duration)} so far</small>`
+        : `${escapeHtml(_emWhen(e.started_at))}<small>${e.duration < 60 ? '' : 'lasted '}${_emLasted(e.duration)}</small>`;
+    return `<div class="row-card em-grid ${e.active ? 'row-emergency' : ''} ${e.brief ? 'em-short' : ''}" data-icao="${id}">
+        <span class="em-when">${when}</span>
+        <span class="em-code">${escapeHtml(e.code)}<small>${escapeHtml(e.meaning)}</small></span>
+        <span class="em-id"><a href="/aircraft/${id}">${id}</a>${mil}${piaPillHtml(e)}<small>${escapeHtml(e.callsign || e.registration || '')}</small></span>
+        <span class="em-desc">${escapeHtml(e.type_desc || e.aircraft_type || '—')}</span>
+        <span class="em-alt">${_emAltitude(e)}</span>
+        <span class="em-end">${escapeHtml(_emEnd(e))}</span>
+        <span class="em-play">${e.active ? trackLink(e.icao) : e.replay ? `<a href="/aircraft/${id}?flight=${Number(e.started_at)}" title="Play this flight back on the map">▶ Replay</a>` : ''}</span>
+    </div>`;
+}
+
+function renderEmergencies(){
+    const all = _em.emergencies, long = all.filter(e => !e.brief), active = all.filter(e => e.active).length;
+    const since = _em.fill.since ? new Date(_em.fill.since * 1000).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'}) : '';
+    const reading = _em.fill.done ? '' : ` · reading the sightings already stored… ${_em.fill.pct}%`;
+    const rows = _emShown(false), short = all.filter(e => e.brief && (!_emCode || e.code === _emCode)).length;
+    document.getElementById('emStats').innerHTML = all.length
+        ? `${long.length} emergenc${long.length === 1 ? 'y' : 'ies'}${since ? ` since ${since}` : ''}${reading}`
+          + (active ? `<span class="emerg-count-pill">⚠ ${active} happening now</span>` : '') : reading.slice(3);
+    document.getElementById('emBar').innerHTML = !all.length ? '' :
+        [['', `All ${long.length}`], ...['7700', '7600', '7500'].map(c => [c, `${c} ${_em.codes[c]} · ${long.filter(e => e.code === c).length}`])]
+            .map(([c, label]) => `<button type="button" class="preset${c === _emCode ? ' active' : ''}" onclick="_emCode='${c}';renderEmergencies()">${escapeHtml(label)}</button>`).join('');
+    document.getElementById('emExport').style.display = all.length ? '' : 'none';
+    document.getElementById('emHead').style.display = rows.length ? '' : 'none';
+    document.getElementById('bEmerg').innerHTML = rows.length ? rows.map(_emRow).join('') : all.length
+        ? (short ? '' : '<div class="empty">None with this code.</div>')
+        : `<div class="empty" style="font-size:13px;line-height:1.6"><div style="font-size:15px;color:var(--t1);margin-bottom:6px">No emergencies so far</div>
+           When a plane in range squawks 7700, 7600 or 7500, it's listed here and stays here.${since ? `<br>Watching since ${since}.` : ''}</div>`;
+    document.getElementById('emBrief').innerHTML = !short ? '' :
+        `${_emShort ? 'Showing ' : ''}${short}${_emShort || !rows.length ? '' : ' more'}${_emShort ? ' that' : ''} lasted under a minute, usually a pilot dialing past the code.
+         <button type="button" onclick="_emShort=!_emShort;renderEmergencies()">${_emShort ? 'Hide' : 'Show'} ${short === 1 ? 'it' : 'them'}</button>`;
+}
+
+function exportEmergencies(all){
+    document.getElementById('expMenu-emergencies').classList.remove('open');
+    const rows = _emShown(all);
+    if(!rows.length){ toast('Nothing to export'); return; }
+    downloadCSV(rowsToCSV(['started_utc', 'last_on_code_utc', 'seconds', 'code', 'meaning', 'icao', 'callsign', 'registration', 'aircraft_type',
+        'type_desc', 'start_altitude_ft', 'end_altitude_ft', 'how_it_ended'],
+        rows.map(e => [fmtSeenAtCSV(e.started_at), fmtSeenAtCSV(e.ended_at), e.duration, e.code, e.meaning, e.icao, e.callsign, e.registration,
+            e.aircraft_type, e.type_desc, e.start_altitude, e.end_altitude, _emEnd(e)])), `aerodrome-emergencies-${timestamp()}.csv`);
+    toast(`Exported ${rows.length} emergenc${rows.length === 1 ? 'y' : 'ies'}`);
 }
 
 // =========================================================================
@@ -8810,6 +8988,7 @@ async function refresh(){
     await fetchLive();
     await fetchMilitary();
     await fetchWatchlist();
+    if(activeTab === 'emergencies') fetchEmergencies();
     // After the three grouped-tab fetches populate D.watchlist/military/all,
     // batch-fetch first-seen timestamps for every visible ICAO in one
     // round-trip. refreshFirstSeen re-renders the three decorated tabs
@@ -8997,7 +9176,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const icao = (params.get('icao') || '').toUpperCase();
         const icaoOk = /^~?[0-9A-F]{6}$/.test(icao);   // it goes into a selector
         const highlight = params.get('highlight') === '1';
-        const validTabs = new Set(['live', 'watchlist', 'military', 'stats', 'search']);
+        const validTabs = new Set(['live', 'watchlist', 'military', 'emergencies', 'stats', 'search']);
         if (tab && validTabs.has(tab) && tab !== 'live') {
             // 'live' is already the default, so we only switch for non-live
             go(tab);

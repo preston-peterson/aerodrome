@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 os.environ.setdefault("AERODROME_NO_UPDATE_CHECK", "1")
@@ -99,6 +100,12 @@ def build_worktree_fixture(dest, include_docs=False):
     cache = REPO / "scripts" / "doc8643.csv"
     if cache.is_file():
         shutil.copy2(cache, dest / "scripts" / "doc8643.csv")
+    # The FAA registry gate goes by today's date: without this every test here would
+    # start failing 30 days after the lists were last rebuilt.
+    for rel in ("faa_types.csv", "faa_years.csv", "pia.py"):
+        p = dest / rel
+        p.write_text(re.sub(r"(?m)^(# Built from the registry(?: file)? of )\d{4}-\d\d-\d\d",
+                            rf"\g<1>{date.today()}", p.read_text(encoding="utf-8")), encoding="utf-8")
     git(dest, "-c", "init.defaultBranch=main", "init", "-q")
     git(dest, "add", "-A")
     git(dest, "commit", "-qm", "fixture")
@@ -210,7 +217,7 @@ class GateBlocks(_FixtureCase):
         self.assertEqual(rc, 0, out[-3000:])
         for gate in ("Python syntax check", "Pre-release import check",
                      "Static name-resolution check", "JavaScript parse check",
-                     "Type-shape coverage audit", "Installer consistency check",
+                     "Type-shape coverage audit", "Installer consistency check", "FAA registry age check",
                      "PII audit", "Documentation image check"):
             self.assertIn(gate, out)
             self.assertLess(out.index(gate), out.index("Bumping version"), gate)
@@ -764,6 +771,18 @@ class GatesBeforeWrites(_FixtureCase):
                 self.assertEqual(rc, 1, out[-3000:])
                 self.assertIn(f"✗ {check}", out)
                 self.assertNothingWritten(t, out=out)
+
+    def test_t14b_faa_registry_gate(self):
+        t = self.tree()
+        p = t / "faa_years.csv"
+        p.write_text(re.sub(r"(?m)^(# Built from the registry of )\S+:", r"\g<1>2020-01-01:", p.read_text()))
+        git(t, "commit", "-qam", "an old copy")
+        for go in (self.set_new, self.check):
+            rc, out = go(t)
+            self.assertEqual(rc, 1, out[-3000:])
+            self.assertIn("✗ faa_years.csv: built from the registry of 2020-01-01", out)
+            self.assertIn("--refresh", out)
+            self.assertNothingWritten(t, out=out)
 
     def test_t15_check_never_fetches_or_writes_the_doc8643_cache(self):
         t = self.tree()

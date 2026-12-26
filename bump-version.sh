@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 3.4.210
+# Version: 3.4.211
 # =============================================================================
 # bump-version.sh — Bump Aerodrome version + auto-update CHANGELOG.md
 # =============================================================================
@@ -15,8 +15,8 @@
 #                                                 writes nothing)
 #
 # Every REQUIRED gate (Python syntax, import, name resolution, JavaScript
-# parse, type-shape, installer consistency, PII, documentation images) runs
-# BEFORE anything is written. A gate failure writes nothing: fix the problem
+# parse, type-shape, installer consistency, FAA registry age, PII,
+# documentation images) runs BEFORE anything is written. A gate failure writes nothing: fix the problem
 # and re-run the same command — a re-run of the same `set` re-runs every gate
 # and, from the same inputs, rewrites byte-identical files. A skipped gate
 # (--skip-*) is printed as SKIPPED, and the run is then not release-ready.
@@ -56,7 +56,7 @@
 #                                         — never for a release you publish)
 #
 # There is no skip flag for the Python syntax, import, installer-consistency,
-# PII or documentation-image gates.
+# FAA-registry-age, PII or documentation-image gates.
 #
 # Examples:
 #   ./bump-version.sh patch "Fixed sorting bug on Live tab"
@@ -757,6 +757,21 @@ echo "Installer consistency check..."
 if ! python3 "${SCRIPT_DIR}/scripts/check_installers.py" "$SCRIPT_DIR"; then
     echo ""
     echo "  !! Release aborted: installer scripts out of sync (above)."
+    nothing_written
+    exit 1
+fi
+echo ""
+
+# =============================================================================
+# FAA registry age — REQUIRED (v3.4.211+), no skip flag, no network.
+# =============================================================================
+# scripts/check_faa_data.py: faa_types.csv, faa_years.csv and pia.py only change
+# when a release brings new ones, so none may be built from a registry copy more
+# than 30 days old. `python3 scripts/check_faa_data.py --refresh` rebuilds them.
+echo "FAA registry age check..."
+if ! python3 "${SCRIPT_DIR}/scripts/check_faa_data.py" "$SCRIPT_DIR"; then
+    echo ""
+    echo "  !! Release aborted: the lists built from the FAA registry are too old (above)."
     nothing_written
     exit 1
 fi

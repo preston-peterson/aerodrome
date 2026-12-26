@@ -1295,7 +1295,25 @@ Without that, Aerodrome looks the type up on hexdb.io in the background.
 In one install that covered about 72% of live traffic. An aircraft with
 no known type has no silhouette on the map and shows a plain chevron.
 
-If you run readsb, starting it with `--db-file` gives the complete answer.
+If you run readsb, starting it with `--db-file` gives the fullest answer.
+
+For planes registered in the United States, Aerodrome also checks the type
+against a copy of the FAA's aircraft registry that comes with it. When a
+registration number moves to another plane, the lists receivers use can go on
+naming the old one, so a small plane can show up as a business jet. If the
+registry says it's another type, or the receiver sends none, the registry's
+type is used. Planes already in your history are corrected when Aerodrome
+starts after an update that brings a newer copy.
+
+The receiver's type stays when:
+
+- the registry's name covers more than one type (a Learjet 75 is registered
+  as a Learjet 45) or isn't specific enough to tell;
+- the plane is newer than the copy, or keeps flying faster or higher than the
+  registry's type can;
+- the plane is registered in another country.
+
+Sightings already saved keep the type they were saved with.
 
 ### Where owner names come from
 

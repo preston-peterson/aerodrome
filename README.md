@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.210 -->
+<!-- Version: 3.4.211 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -40,7 +40,7 @@ running on a Pi near a busy airport — hit a specific frustration and
 wanted a fix. The throughline is "build the tool you want to use
 yourself, not the product you'd pitch."
 
-## The five tabs
+## The six tabs
 
 ![Live tab](docs/screenshot-live.png)
 
@@ -76,6 +76,12 @@ aircraft currently in the air, optionally with a configurable flash effect.
 callsign prefixes (RCH, NAVY, ARMY...), and special-aircraft lists.
 Special categories (AWACS, refueling, VIP transport, etc.) get their own
 labels where applicable.
+
+**Emergencies.** Every time a plane in range squawked 7700 (general
+emergency), 7600 (radio failure) or 7500 (hijack), kept for good. Each one
+says when, how long, and what the plane did next: where it landed, the code
+it went back to, or that it left range still on it. The tab is red only
+while one is happening.
 
 **Stats.** Today's counts, the takeoffs and landings your receiver saw at
 each nearby airport, all-time records, aircraft-type breakdown,
@@ -165,6 +171,7 @@ aerodrome/
 ├── search.py                     Search-tab query language and ranking
 ├── tzwindow.py                   local days, hours and clock changes, in one place
 ├── type_classes.py               engine class of each aircraft type (generated), for the record ceilings
+├── faa_types.py                  US planes' types from the FAA registry, when the receiver's lookup is wrong or empty
 ├── schema_migrations.py          forward-only DB migrations, runs on startup
 ├── config_validator.py           config.yaml validation (Settings saves, imports)
 ├── capacity.py                   disk and growth projection helpers
@@ -177,6 +184,7 @@ aerodrome/
 ├── airports.py                   the airports near the receiver, for the maps' airport layer
 ├── airport_events.py             the takeoffs and landings the receiver sees, live and filled in from history
 ├── flights.py                    each aircraft's sightings split into flights, for the flight counts and the aircraft page's list and replay
+├── emergencies.py                the emergency squawks seen so far and how each one ended, for the Emergencies tab
 ├── flightaware.py                optional FlightAware AeroAPI route lookups, with a monthly limit
 ├── photo_resolver.py             aircraft photo lookup (planespotters.net client)
 ├── slow_query_log.py             query-timing instrumentation
@@ -199,9 +207,11 @@ aerodrome/
 │   ├── publish-release.sh        publishes + verifies a GitHub Release (--check-only pre-push)
 │   ├── check_release_zip.py      proves zip == git archive of a commit/tree; maintainer-path denylist
 │   ├── check_installers.py       installer-consistency release gate
+│   ├── check_faa_data.py         release gate — the lists built from the FAA registry are under 30 days old (--refresh)
 │   ├── build_overview_pdf.py     rebuilds docs/Aerodrome_Overview.pdf
 │   ├── screenshots.py            Playwright harness for docs/*.png
 │   ├── gen_type_classes.py       rebuilds type_classes.py from a local copy of ICAO DOC 8643
+│   ├── gen_faa_types.py          rebuilds faa_types.csv from the FAA aircraft registry and ICAO DOC 8643
 │   ├── gen_type_shapes.py        draws the map's aircraft silhouettes (static/shapes/, shapes-data.js)
 │   ├── build_airports.py         rebuilds static/airports.json + airport-info.json from OurAirports (public domain)
 │   ├── type_dims.csv             wingspan, length and engine count per type, from the FAA's public table
@@ -226,6 +236,7 @@ aerodrome/
 ├── test_bootstrap.py             installer tests — bootstrap.sh in a stub sandbox
 ├── test_bump_version.py          release tests — bump-version.sh gates, check, re-run, PDF
 ├── test_categorize.py            unit tests — military/civil classification
+├── test_check_faa_data.py        release tests — the FAA registry age gate and its refresh
 ├── test_check_installers.py      release tests — installer-consistency gate
 ├── test_check_release_zip.py     release tests — zip checker, package + publish scripts
 ├── test_collector_recovery.py    unit tests — demo feeder port recovery through the helper
@@ -237,6 +248,8 @@ aerodrome/
 ├── test_cyan_fill_text.py        unit tests — text on a cyan fill stays readable
 ├── test_designators.py           unit tests — aircraft type and operator decoders
 ├── test_destructive_endpoints.py unit tests — switch-to-real + watchlist-history deletes
+├── test_emergencies.py           unit tests — the emergency history: rule, collector, fill-in, how it ended, schema v25
+├── test_faa_types.py             unit tests — US planes' types from the FAA registry: rule, generator, history fix, endpoints
 ├── test_feed_owner.py            unit tests — the receiver's registration and owner: schema v20, write and read paths
 ├── test_flightaware.py           unit tests — FlightAware client: lookups, monthly limit, key state
 ├── test_flight_routes.py         unit tests — FlightAware route history: schema v19, write and read paths
