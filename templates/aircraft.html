@@ -1,4 +1,4 @@
-<!-- Version: 3.4.209 -->
+<!-- Version: 3.4.210 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -250,6 +250,7 @@ a.ap:hover { color: var(--cyan); text-decoration: underline; }
     font-size:22px; font-weight:500; font-family:var(--mono);
     color:var(--t1);
 }
+.metric-card .sub { font-size:12px; color:var(--t2); margin-top:3px; }
 
 .section-title {
     font-size:13px; color:var(--t2); font-weight:600;
@@ -769,6 +770,8 @@ a.ap:hover { color: var(--cyan); text-decoration: underline; }
     color:var(--t1); font:inherit; font-size:12px; text-align:left; cursor:pointer;
 }
 .fl-row:hover { background:var(--bg2); }
+.fl-row:disabled { cursor:default; background:none; }
+.fl-row:disabled .fl-ic, .fl-row:disabled .fl-what { color:var(--t3); }
 .fl-row.sel { background:rgba(6,182,212,0.1); box-shadow:inset 3px 0 0 var(--cyan); }
 .fl-ic { color:var(--cyan); }
 .fl-time, .fl-dur, .fl-cs, .fl-alt { font-family:var(--mono); }
@@ -1478,6 +1481,15 @@ async function loadTrackProviders() {
     }
 }
 
+// v3.4.210: under the Sightings number, how many flights they make up, or how far
+// the count of the stored history has got after an upgrade.
+function flightsUnderSightings(d) {
+    const n = d.flight_count;
+    if (n > 0) return `<div class="sub">on ${n.toLocaleString()} ${n === 1 ? 'flight' : 'flights'}</div>`;
+    if (n == null && d.flight_count_pct != null) return `<div class="sub">counting flights… ${Number(d.flight_count_pct) || 0}%</div>`;
+    return '';
+}
+
 function renderFullMode(d) {
     const ranges = d.ranges || {};
     const totalSightings = d.sighting_count || 0;
@@ -1493,6 +1505,7 @@ function renderFullMode(d) {
             <div class="metric-card">
                 <div class="lbl">Sightings</div>
                 <div class="val">${totalSightings.toLocaleString()}</div>
+                ${flightsUnderSightings(d)}
             </div>
             <div class="metric-card">
                 <div class="lbl">Days active</div>
@@ -1569,6 +1582,7 @@ function renderSparseMode(d) {
             <div class="metric-card">
                 <div class="lbl">Sightings</div>
                 <div class="val">${totalSightings.toLocaleString()}</div>
+                ${flightsUnderSightings(d)}
             </div>
             <div class="metric-card">
                 <div class="lbl">First seen</div>
@@ -2790,7 +2804,7 @@ function flPutMeta() {
 
 // =====================================================================
 // v3.4.198: flights and their replay. /api/aircraft/<icao>/flights splits
-// the aircraft's positions into flights (flights.py has the rule). Picking
+// the aircraft's sightings into flights (flights.py has the rule). Picking
 // one fetches its positions with their speeds and draws it alone: the whole
 // line dim, the part flown so far bright, the aircraft moving along it, a
 // side panel with its numbers, an altitude strip and a play bar. Playback
@@ -2831,6 +2845,9 @@ function flSeconds(ts) {
     const d = new Date(ts * 1000);
     return window.formatTimeFull ? window.formatTimeFull(d) : d.toLocaleTimeString();
 }
+// v3.4.210: a stretch in range without a single position: counted and listed, but
+// there's nothing to draw or play back.
+function flNoPositions(f) { return f.fixes === 0; }
 // What the flight did, from its takeoffs and landings; HTML, every value escaped.
 function flWhat(f) {
     const ev = f.events || [];
@@ -2838,6 +2855,7 @@ function flWhat(f) {
         return ev.map(e => `${escapeHtml(_aptWord(e))} <b>${escapeHtml(e.airport)}</b>`
             + (e.runway ? ` · runway ${escapeHtml(e.runway)}` : '')).join(' → ');
     }
+    if (flNoPositions(f)) return 'Heard, but it sent no position';
     return 'Overflight' + (f.longest_gap > 600 ? ` · out of range for ${Math.round(f.longest_gap / 60)} min` : '');
 }
 function flIcon(f) {
@@ -2905,7 +2923,7 @@ function renderFlightList() {
         }
         const mins = Math.max(1, Math.round((f.end - f.start) / 60));
         const sel = _fl.sel && _fl.sel.start === f.start ? ' sel' : '';
-        html += `<button type="button" class="fl-row${sel}" data-k="${k}">`
+        html += `<button type="button" class="fl-row${sel}" data-k="${k}"${flNoPositions(f) ? ' disabled' : ''}>`
             + `<span class="fl-ic">${flIcon(f)}</span>`
             + `<span class="fl-time">${escapeHtml(_aptClock(f.start))}–${escapeHtml(_aptClock(f.end))}</span>`
             + `<span class="fl-dur">${mins} min</span>`
@@ -2939,7 +2957,7 @@ function openFlightAt(ts) {
 }
 
 async function selectFlight(f) {
-    if (!f || !_posMapState.map) return;
+    if (!f || flNoPositions(f) || !_posMapState.map) return;
     flStop();
     if (_fl.posReq) _fl.posReq.abort();
     const ctl = new AbortController();

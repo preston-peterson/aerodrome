@@ -167,14 +167,15 @@ class TestAircraftFlights(_Db):
         self.assertEqual(len(got["flights"]), flights.MAX_FLIGHTS)
         self.assertEqual(got["flights"][0]["start"], fixes[-2][0])
 
-    def test_positions_without_a_place_and_other_aircraft_are_not_counted(self):
-        t = self.now - 3600
+    def test_sightings_without_a_position_count_but_other_aircraft_do_not(self):
+        t = self.now - 3 * 3600
         self.fly("A0F108", run(t, 5, 30000))
         self.execute("INSERT INTO all_sightings (icao, altitude, seen_at) VALUES (?, ?, ?)",
-                     [("A0F108", 30000, t + 40 * MIN)])
+                     [("A0F108", 30000, t + 20 * MIN), ("A0F108", 30000, t + 90 * MIN)])
         self.fly("A0F109", run(t, 5, 30000))
-        (f,) = self.flights_ep("A0F108", window="24h")["flights"]
-        self.assertEqual(f["fixes"], 5)
+        newest, oldest = self.flights_ep("A0F108", window="24h")["flights"]
+        self.assertEqual((oldest["sightings"], oldest["fixes"], oldest["end"]), (6, 5, t + 20 * MIN))
+        self.assertEqual((newest["sightings"], newest["fixes"], newest["max_alt"]), (1, 0, 30000))
 
     def test_bad_hex_or_window_is_refused(self):
         for icao, window in (("XYZ", "24h"), ("A0F10Z", "24h"), ("A0F101", "1y")):

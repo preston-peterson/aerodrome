@@ -1266,6 +1266,97 @@ class TestAircraftFlightReplay(BrowserCase):
         self.assertFalse(self.page.is_visible("#flPanel"))
         self.assertTrue(self.page.evaluate("_posMapState.map.hasLayer(_posMapState.tracksLayer)"))
 
+    def test_a_stretch_without_positions_is_listed_but_cannot_be_played(self):
+        self.site.api["/api/aircraft/A00002/flights"] = {
+            "ok": True, "icao": "A00002", "window": "24h", "truncated": False, "flights": [
+                {"start": self.A, "end": self.A + 600, "sightings": 12, "fixes": 0, "callsign": "EXA210",
+                 "max_alt": 24000, "longest_gap": 60, "events": []}]}
+        self.open("/aircraft/A00002")
+        self.assertIn("sent no position", self.text("#flList .fl-row"))
+        self.assertTrue(self.page.is_disabled("#flList .fl-row"))
+        asked = len(self.calls("/api/aircraft/A00002/positions"))
+        self.page.evaluate("t => openFlightAt(t)", self.A + 60)     # a sighting's ▶
+        self.page.wait_for_timeout(200)
+        self.assertEqual(len(self.calls("/api/aircraft/A00002/positions")), asked)
+        self.assertFalse(self.page.is_visible("#flPanel"))
+        self.assertEqual(self.errors, [])
+
+
+class TestFlightCounts(BrowserCase):
+    """v3.4.210: how many flights the sightings make up, under every sightings number,
+    which stay as they were."""
+    T = 1781542800 - 90000
+
+    def aircraft_page(self, **detail):
+        self.site.api["/api/aircraft/A00002"] = dict({
+            "icao": "A00002", "first_seen_at": self.T, "last_seen_at": self.T, "sighting_count": 277,
+            "recent_sightings": [], "callsigns": []}, **detail)
+        self.site.api["/api/all/drill"] = {"ok": True, "total_count": 0, "sightings": []}
+        self.site.api["/api/status"] = _status()
+        self.open("/aircraft/A00002")
+        return " ".join(self.text(".metrics-grid .metric-card:first-child").split()).lower()
+
+    def test_the_aircraft_page_keeps_its_sightings_and_adds_the_flights(self):
+        self.assertEqual(self.aircraft_page(mode="full", flight_count=14, flight_count_pct=100),
+                         "sightings 277 on 14 flights")
+
+    def test_one_flight_on_the_page_of_a_plane_seen_a_few_times(self):
+        self.assertEqual(self.aircraft_page(mode="sparse", sighting_count=7, flight_count=1, flight_count_pct=100),
+                         "sightings 7 on 1 flight")
+
+    def test_while_the_history_is_being_counted_it_says_how_far(self):
+        self.assertEqual(self.aircraft_page(mode="full", flight_count=None, flight_count_pct=40),
+                         "sightings 277 counting flights… 40%")
+
+    def lists(self, flights, **window):
+        plane = {"callsign": "DEMO1", "aircraft_type": "C17", "type_desc": "Boeing C-17A Globemaster III",
+                 "seen_at": self.T}
+        rows = [dict(plane, icao="AE0001", sighting_count=72, flight_count=flights[0]),
+                dict(plane, icao="AE0002", sighting_count=1200, flight_count=flights[1])]
+        self.site.api["/api/live"] = _aircraft(0)
+        self.site.api["/api/status"] = _status()
+        self.site.api["/api/military"] = {"special_aircraft": {}, "aircraft": [
+            {"icao": r["icao"], "latest": r, "sighting_count": r["sighting_count"]} for r in rows]}
+        self.site.api["/api/watchlist"] = {"aircraft": [
+            {"icao": r["icao"], "latest": dict(r, watchlist_label="Demo")} for r in rows]}
+        self.site.api["/api/search"] = {"ok": True, "total_count": 1, "rows": [dict(
+            _rows("A00003")[0], sighting_count=279, flight_count=flights[0], **window)]}
+        self.open("/")
+        self.advance(1000)
+
+    def shown(self, tab):
+        self.page.evaluate("t => go(t)", tab)
+        self.page.wait_for_selector(f"#p-{tab} .row-card")
+        cells = self.page.evaluate("""t => [...document.querySelectorAll('#p-' + t + ' .row-card')].map(r =>
+            [r.querySelector('.sighting-count').textContent, (r.querySelector('.flight-count') || {}).textContent || ''])""", tab)
+        return self.text(f"#p-{tab} .stats-bar"), sorted(cells)
+
+    def chip(self):
+        self.page.evaluate("go('search')")
+        self.page.fill("#searchInput", "demo")
+        self.page.evaluate("runSearch()")
+        self.page.wait_for_selector("#p-search .sightings-chip")
+        return self.page.evaluate("[...document.querySelector('#p-search .sightings-chip').childNodes].map(n => n.textContent)")
+
+    def test_the_lists_keep_their_sightings_and_add_the_flights(self):
+        self.lists((3, 1))
+        for tab in ("military", "watchlist"):
+            self.assertEqual(self.shown(tab), ("2 unique aircraft · 1,272 total sightings on 4 flights",
+                                               [["(1200)", "1 flight"], ["(72)", "3 flights"]]), tab)
+        self.assertEqual(self.chip(), ["279 sightings", "3 flights"])
+        self.assertEqual(self.errors, [])
+
+    def test_search_in_a_date_range_shows_the_flights_in_it(self):
+        self.lists((9, 1), window_sightings=61, window_flights=2)
+        self.assertEqual(self.chip(), ["61 in range", "2 flights"])
+
+    def test_nothing_is_added_until_the_history_is_counted(self):
+        self.lists((None, None))
+        for tab in ("military", "watchlist"):
+            self.assertEqual(self.shown(tab), ("2 unique aircraft · 1,272 total sightings",
+                                               [["(1200)", ""], ["(72)", ""]]), tab)
+        self.assertEqual(self.chip(), ["279 sightings"])
+
 
 class TestAircraftPageRaces(BrowserCase):
     ROWS = {"seen_at": [1, 2, 3], "altitude": [3, 1, 2]}
@@ -3139,8 +3230,8 @@ class TestListsFitTheScreen(BrowserCase):
         plane = {"callsign": "DEMO123", "aircraft_type": "E3TF", "type_desc": "Boeing C-17A Globemaster III",
                  "country": "United States", "speed": 499, "altitude": 33025, "distance": 149.6, "squawk": "1200",
                  "seen_at": now - 90000, "year_built": 1998, "lat": 40.2, "lon": -90.0, "track": 90,
-                 "sighting_count": 1234}
-        mil = {**plane, "icao": "AE0001", "is_military": True, "mil_label": "MIL", "mil_color": "#ef4444"}
+                 "sighting_count": 1234, "flight_count": 1234}
+        mil ={**plane, "icao": "AE0001", "is_military": True, "mil_label": "MIL", "mil_color": "#ef4444"}
         self.site.api["/api/live"] = {"aircraft": [mil], "last_updated": now,
                                       "receiver": {"lat": 40.0, "lon": -90.0, "distance_unit": "mi"}}
         self.site.api["/api/status"] = _status()
@@ -3150,7 +3241,7 @@ class TestListsFitTheScreen(BrowserCase):
         self.site.api["/api/search"] = {"ok": True, "total_count": 1, "rows": [{
             "icao": "A00003", "last_callsign": "DEMO123", "aircraft_type": "B738", "country": "United States",
             "aircraft_type_desc": "Boeing 737-800", "operator": "Example Airlines", "sighting_count": 1234,
-            "last_seen_at": now - 90000, "speed": 499, "altitude": 33025, "distance": 149.6, "squawk": "1200",
+            "flight_count": 1234, "last_seen_at": now - 90000, "speed": 499, "altitude": 33025, "distance": 149.6, "squawk": "1200",
             "year_built": 1998, "track_length_sec": 4000}]}
         self.open("/")
         self.advance(1000)

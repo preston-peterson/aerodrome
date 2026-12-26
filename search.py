@@ -44,6 +44,7 @@ from datetime import date, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
 import aircraft_age
+import flights
 import tzwindow
 from countries import known_countries
 import pia as pia_list
@@ -974,6 +975,19 @@ def _attach_window_sightings(conn: sqlite3.Connection, rows: List[Dict[str, Any]
         r["window_sightings"] = counts.get(r["icao"], 0)
 
 
+def _attach_flights(conn: sqlite3.Connection, rows: List[Dict[str, Any]],
+                    window: Optional[Tuple[int, int]]) -> None:
+    """Add flight_count to a page of rows and, with a date range, window_flights.
+    Both None while the stored history is still being counted (flights.py)."""
+    icaos = [r["icao"] for r in rows]
+    found = flights.counts(conn, icaos)
+    inside = flights.counts(conn, icaos, window[0], window[1]) if window else None
+    for r in rows:
+        r["flight_count"] = None if found is None else found.get(r["icao"], 0)
+        if window:
+            r["window_flights"] = None if inside is None else inside.get(r["icao"], 0)
+
+
 # ---------------------------------------------------------------------------
 # v2.82.0: peak_today filter resolver
 # ---------------------------------------------------------------------------
@@ -1344,6 +1358,7 @@ def execute_search(conn: sqlite3.Connection, parsed: Dict[str, Any],
         _attach_last_state(conn, rows)
         if window:
             _attach_window_sightings(conn, rows, window[0], window[1])
+        _attach_flights(conn, rows, window)
         return {
             "total_count": total_count,
             "rows": rows,
@@ -1871,6 +1886,11 @@ def detail_for_aircraft(conn: sqlite3.Connection, icao: str) -> Optional[Dict[st
         "feed_owner": row[16] or "",
     }
     out["owner"], out["registered_to"] = owner_names(row[14], row[16])
+    # v3.4.210: how many flights the sightings make up. None while the stored
+    # history is still being counted; flight_count_pct is how far that has got.
+    found = flights.counts(conn, [icao])
+    out["flight_count"] = None if found is None else found.get(icao, 0)
+    out["flight_count_pct"] = flights.fill_status(conn)["pct"]
     # v3.4.206: how old it is. `year_built` is the FAA registry's year for a US
     # plane, else the one stored from the feed; `in_service_since` is the date
     # its FAA airworthiness certificate was issued (US planes only). Both None

@@ -1,4 +1,4 @@
-# Version: 3.4.209
+# Version: 3.4.210
 """
 collector.py — ADS-B data fetcher and classifier.
 
@@ -32,6 +32,7 @@ from type_classes import PISTON_TYPES, TURBOPROP_TYPES
 # module at load time (its worker imports collector lazily), so no cycle.
 import aircraft_age
 import airport_events
+import flights
 import hexdb_resolver
 # v3.4.150: the feeder's port is moved by Aerodrome's system helper.
 import privhelper
@@ -4973,6 +4974,9 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
     # v3.4.184: the takeoffs, landings and touch-and-goes this poll completes
     # (airport_events.py). Same transaction; never raises.
     airport_events.on_poll(conn, config, stored_points, now)
+    # v3.4.210: each aircraft's flight carries on, or its next one starts
+    # (flights.py). Same transaction; never raises.
+    flights.on_poll(conn, stored_points, now)
 
     conn.commit()
     conn.close()

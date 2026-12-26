@@ -1,4 +1,4 @@
-<!-- Version: 3.4.209 -->
+<!-- Version: 3.4.210 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1408,6 +1408,13 @@
             color: var(--t3); font-family: var(--mono); font-size: 11px;
             margin-left: 2px;
         }
+        /* v3.4.210: how many flights those sightings make up, on the line under
+           the sightings (Watchlist, Military, Search). */
+        .flight-count {
+            display: block; color: var(--t2); font-family: var(--mono);
+            font-size: 11px; line-height: 1.35;
+        }
+        .row-card .flight-count { padding-left: 4px; }
 
         /* v2.55.0: shared sightings-table styling for the Search tab's
            inline drill panel. Previously also used by the inline drill
@@ -1835,7 +1842,7 @@
         }
         .search-card .c-desc .sightings-chip {
             color: var(--t3); font-size: 11px; font-family: var(--mono);
-            margin-left: auto; flex-shrink: 0;
+            margin-left: auto; flex-shrink: 0; text-align: right; line-height: 1.35;
         }
         /* Numeric columns right-align, mono font for digit alignment. */
         .search-card .c-num {
@@ -3755,7 +3762,9 @@ function render(tab) {
         // before clicking through — but is no longer interactive.
         let icaoCell = aircraftLink(ac.icao);
         if(ct>1){
-            icaoCell += ` <span class="sighting-count" title="${ct} sightings — click ICAO for full detail">(${ct})</span>`;
+            const on = ac.flight_count > 0 ? ` on ${flightsText(ac.flight_count)}` : '';
+            icaoCell += ` <span class="sighting-count" title="${ct} sightings${on} — click ICAO for full detail">(${ct})</span>`
+                + flightCountHtml(ac.flight_count);
         }
         icaoCell += lbl;
         // v3.5.0 (radar C): "● Live" chip when this aircraft is being received
@@ -3825,6 +3834,11 @@ function render(tab) {
 // =========================================================================
 // Data fetching
 // =========================================================================
+// v3.4.210: "3 flights". The server sends null until it has counted the history
+// stored before the upgrade, and nothing is shown for that.
+function flightsText(n) { return `${Number(n).toLocaleString()} ${Number(n) === 1 ? 'flight' : 'flights'}`; }
+function flightCountHtml(n) { return n > 0 ? `<span class="flight-count">${flightsText(n)}</span>` : ''; }
+
 function updateStats(elId, groups) {
     const unique = groups.length;
     // v3.4.52: the Watchlist/Military endpoints no longer ship the full
@@ -3833,7 +3847,9 @@ function updateStats(elId, groups) {
     // old array length for any other caller still shaped the old way.
     const total = groups.reduce((sum, g) =>
         sum + (g.latest?.sighting_count ?? g.sighting_count ?? g.sightings?.length ?? 0), 0);
-    document.getElementById(elId).textContent = `${unique.toLocaleString()} unique aircraft · ${total.toLocaleString()} total sightings`;
+    const onFlights = groups.reduce((sum, g) => sum + (g.latest?.flight_count || 0), 0);
+    document.getElementById(elId).textContent = `${unique.toLocaleString()} unique aircraft · ${total.toLocaleString()} total sightings`
+        + (onFlights ? ` on ${flightsText(onFlights)}` : '');
 }
 
 // fetch() alone waits forever on a server that took the request and went quiet,
@@ -7281,7 +7297,8 @@ function _renderSearchCard(r){
         : '';
     const descCell = `<span class="c-desc">
         <span class="desc-text">${escapeHtml(desc || '—')}</span>
-        <span class="sightings-chip"${sightingsChipTitle}>${escapeHtml(sightingsChipText)}</span>
+        <span class="sightings-chip"${sightingsChipTitle}>${escapeHtml(sightingsChipText)}${
+            flightCountHtml(inRange != null ? r.window_flights : r.flight_count)}</span>
     </span>`;
 
     // v2.64.0: Operator + Country cells. Both ellipsis-truncate via CSS;

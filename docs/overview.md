@@ -113,7 +113,7 @@ The notifier: optional. Dispatches push notifications via ntfy (self-hosted or t
 
 ## Data model
 
-{sqlite_tables} tables. Three are sighting logs with configurable per-table retention (`all_sightings`, `military_sightings`, `watchlist_sightings`) — they get pruned on a schedule. Two are permanent: `seen_aircraft` stores the first-ever sighting of every ICAO, and `stats_records` holds the all-time superlatives (furthest, fastest, highest, etc.). `airport_events` keeps the takeoffs and landings it saw, a year by default; the rest are hourly rollups that keep Stats and Search fast, and caches for owner, route and photo lookups. Everything lives in one SQLite file that's straightforward to back up, inspect, or copy to a bigger disk.
+{sqlite_tables} tables. Three are sighting logs with configurable per-table retention (`all_sightings`, `military_sightings`, `watchlist_sightings`) — they get pruned on a schedule. Three are permanent: `seen_aircraft` stores the first-ever sighting of every ICAO, `aircraft_flights` holds one small row per flight, and `stats_records` holds the all-time superlatives (furthest, fastest, highest, etc.). `airport_events` keeps the takeoffs and landings it saw, a year by default; the rest are hourly rollups that keep Stats and Search fast, and caches for owner, route and photo lookups. Everything lives in one SQLite file that's straightforward to back up, inspect, or copy to a bigger disk.
 
 ## Runs as a systemd service
 

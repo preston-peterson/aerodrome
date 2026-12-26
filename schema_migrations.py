@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 # Current schema version. Bump whenever a new migration is added.
 # v2.51.0 introduces schema version 1 (the search-feature schema).
 # Any DB without a schema_version table is implicitly at version 0.
-CURRENT_SCHEMA_VERSION = 23
+CURRENT_SCHEMA_VERSION = 24
 
 
 # A migration is a (target_version, description, callable) tuple.
@@ -1766,6 +1766,28 @@ def _migration_v23_year_built(conn: sqlite3.Connection) -> None:
     logger.info(f"Migration v23: filled the build year of {n} US-registered aircraft from faa_years.csv")
 
 
+def _migration_v24_aircraft_flights(conn: sqlite3.Connection) -> None:
+    """v3.4.210: add `aircraft_flights`, one small row per flight (one stretch in
+    range), for the flight counts beside the sightings counts. flights.py has the
+    rule and keeps the table up to date; after an upgrade it also counts the
+    flights already stored, in the background, so nothing is read here and the
+    start isn't held up. `end_low`: the aircraft was low when last seen, which the
+    next sighting needs to tell a landing from a dropout. Never pruned, like
+    seen_aircraft. Every query goes by the primary key. Idempotent: CREATE ... IF
+    NOT EXISTS.
+    """
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS aircraft_flights (
+            icao        TEXT NOT NULL,
+            started_at  INTEGER NOT NULL,
+            ended_at    INTEGER NOT NULL,
+            end_low     INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (icao, started_at)
+        ) WITHOUT ROWID
+    """)
+    logger.info("Migration v24: ensured aircraft_flights table exists")
+
+
 MIGRATIONS: List[Migration] = [
     (1, "search schema: denormalized columns, indexes, FTS5 + triggers, backfill",
      _migration_v1_search_schema),
@@ -1813,6 +1835,8 @@ MIGRATIONS: List[Migration] = [
      _migration_v22_airport_events_by_airport),
     (23, "year_built column: the year each aircraft was built, from the FAA registry or the feed (v3.4.206)",
      _migration_v23_year_built),
+    (24, "aircraft_flights table: one row per flight, for the flight counts beside the sightings counts (v3.4.210)",
+     _migration_v24_aircraft_flights),
 ]
 
 

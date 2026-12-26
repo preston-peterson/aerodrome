@@ -1,4 +1,4 @@
-# Version: 3.4.209
+# Version: 3.4.210
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -2857,6 +2857,9 @@ def get_app(config: dict, config_path: str) -> FastAPI:
               ON ms.icao = agg.icao AND ms.seen_at = agg.max_seen
             GROUP BY ms.icao
         """, (cutoff,)).fetchall()
+        # v3.4.210: how many flights those sightings make up (None while the
+        # stored history is still being counted).
+        flight_counts = flights_mod.counts_listed(conn, "military_sightings", [r["icao"] for r in rows], cutoff)
         conn.close()
 
         from countries import country_for_icao
@@ -2872,6 +2875,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             # aircraft is annotated now, not every sighting.
             entry["country"] = country_for_icao(entry["icao"]) or ""
             entry["sighting_count"] = sighting_count
+            entry["flight_count"] = None if flight_counts is None else flight_counts.get(entry["icao"], 0)
             # sightings kept as an empty list for backward compatibility with
             # any frontend code that reads g.sightings; the per-aircraft count
             # is carried by sighting_count (which the list/CSV/total now read).
@@ -2929,6 +2933,8 @@ def get_app(config: dict, config_path: str) -> FastAPI:
               ON ws.icao = agg.icao AND ws.seen_at = agg.max_seen
             GROUP BY ws.icao
         """, (cutoff,)).fetchall()
+        # v3.4.210: as on /api/military.
+        flight_counts = flights_mod.counts_listed(conn, "watchlist_sightings", [r["icao"] for r in rows], cutoff)
         conn.close()
 
         aircraft = []
@@ -2939,6 +2945,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             _annotate_military(entry)
             _annotate_pia(entry)
             entry["sighting_count"] = sighting_count
+            entry["flight_count"] = None if flight_counts is None else flight_counts.get(entry["icao"], 0)
             aircraft.append({"latest": entry, "sightings": [], "sighting_count": sighting_count})
 
         return {

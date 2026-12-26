@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.209 -->
+<!-- Version: 3.4.210 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -176,7 +176,7 @@ aerodrome/
 ├── route_resolver.py             callsign → flight-route lookup (adsb.lol client)
 ├── airports.py                   the airports near the receiver, for the maps' airport layer
 ├── airport_events.py             the takeoffs and landings the receiver sees, live and filled in from history
-├── flights.py                    one aircraft's positions split into flights, for the aircraft page's list and replay
+├── flights.py                    each aircraft's sightings split into flights, for the flight counts and the aircraft page's list and replay
 ├── flightaware.py                optional FlightAware AeroAPI route lookups, with a monthly limit
 ├── photo_resolver.py             aircraft photo lookup (planespotters.net client)
 ├── slow_query_log.py             query-timing instrumentation

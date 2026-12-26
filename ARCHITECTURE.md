@@ -44,6 +44,7 @@ The collector thread polls your local ADS-B receiver every N seconds (default 60
 | `schema_migrations.py` | Versioned schema migrations |
 | `designators.py` | ICAO aircraft type + airline lookup tables |
 | `airport_events.py` | Takeoff, landing and touch-and-go detection from the positions the collector stores, plus the one-time backfill from stored sightings |
+| `flights.py` | What one flight is (a stretch in range), the aircraft page's list of them, and each aircraft's flight count: kept per poll, plus the one-time count of the stored history |
 | `airport_traffic.py` | Which aircraft in view are arriving at or departing from one airport (on approach, expected by habit, departed), from the recorded takeoffs and landings and stored positions: the Live airport filter, the airport panel's "Coming in" list and the board's `?airport=` |
 | `airports.py` | Airports near the receiver for the map layer and the takeoff/landing detector, read from `static/airports.json` |
 | `auto_update.py` | Rules and state for automatic updates: when a scheduled run is due and what happened to the last one |
@@ -185,8 +186,9 @@ Several long-running background threads, each with a single responsibility:
 5. Writes rows to the three sightings tables
 6. Updates "first seen today" counters
 7. Detects takeoffs and landings from the stored positions (`airport_events.on_poll`, in the same transaction)
-8. Fires notification events where applicable
-9. Sleeps for the remaining interval
+8. Carries on each aircraft's flight or starts its next one (`flights.on_poll`, in the same transaction)
+9. Fires notification events where applicable
+10. Sleeps for the remaining interval
 
 **2. Tail-resolve worker** (code in `hexdb_resolver.py`, started by `server.py`; the collector enqueues into it too): pulls ICAOs off an in-process queue and resolves them against the hexdb.io API at ~2 req/sec, populating the `hexdb_cache` table. It also looks up watchlist tail numbers (US N-numbers are worked out locally and need no lookup), retrying failures without a restart. Rate-limited deliberately — the API is free and has no published limit, but respect is cheaper than apology.
 
@@ -215,6 +217,7 @@ The SQLite tables are defined across `collector.py::init_db()` and the versioned
 
 **Per-aircraft summary:**
 - **`seen_aircraft`** — per-ICAO summary row: first-seen timestamp, last-seen timestamp, callsign, type, registration, country, etc. Used for "today's new aircraft" counts and the aircraft detail page. Has a paired `seen_aircraft_fts` FTS5 virtual table for full-text search.
+- **`aircraft_flights`** — one small row per flight (when it came into range and when it left), written by `flights.py` (schema migration v24), for the flight counts beside the sightings counts. Never pruned.
 
 **Aggregations and analytics:**
 - **`sightings_hourly`** — pre-computed hourly rollup of `all_sightings`, populated incrementally by the collector. Most Stats-tab queries hit this instead of the raw sightings table.

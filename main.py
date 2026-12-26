@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Version: 3.4.209
+# Version: 3.4.210
 """
 main.py — Aerodrome ADS-B Tracker
 
@@ -47,6 +47,7 @@ from collector import (init_db, build_watchlist_lookup, fetch_and_store,
                        wait_for_plausible_clock)
 from server import get_app, prepare_backup_tmp, tighten_existing_private_files
 import airport_events
+import flights
 
 BASE_DIR = Path(__file__).parent
 CONFIG_PATH = BASE_DIR / "config.yaml"
@@ -472,6 +473,9 @@ def run_collector(config: dict, stop_event: threading.Event):
             # the order they were saved; never raises.
             airport_events.backfill_step(config["data"]["db_file"], config,
                                          open_conn=lambda p: _open_db_conn(p, timeout=30))
+            # v3.4.210: and count the flights in them, the same way.
+            flights.fill_step(config["data"]["db_file"],
+                              open_conn=lambda p: _open_db_conn(p, timeout=30))
         except Exception as e:
             logger.error(f"Collector error: {e}", exc_info=True)
         stop_event.wait(interval)

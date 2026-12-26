@@ -19,6 +19,24 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.210] — 2026-12-25
+
+**Every sightings count now also says how many flights it adds up to.** Aerodrome records a sighting each time it checks your receiver, so one plane passing over once can add dozens. The number was right, but it didn't tell you whether a plane had come by once or twenty times. Now the number of flights is beside it. On an aircraft's page the Sightings tile reads "277" with "on 14 flights" under it. On the Military and Watchlist tabs each plane's count has "3 flights" on the line below, and the total at the top reads "826 total sightings on 17 flights". In Search it's under each plane's sightings, and with a date range picked it counts the flights in that range. Every sightings number is still there, unchanged.
+
+A flight is one stretch in range, the same as in the Flights list on an aircraft's page. It ends when the plane hasn't been heard for 30 minutes, or for 10 minutes if it was low, because then it has probably landed.
+
+**After the update, Aerodrome counts the flights already in your history.** It does this in the background, a little after each check of the receiver, so everything else keeps working. Until it's done, an aircraft's page shows how far it has got ("counting flights… 40%"), and the lists leave the number out so you never see half a count.
+
+**The Flights list now includes flights without a position.** Some planes are heard but never say where they are. Those flights used to be left out. They're now listed as "Heard, but it sent no position"; there's nothing to draw, so they can't be played back on the map.
+
+### Behind the scenes
+
+- A new table, `aircraft_flights` (schema version 24), holds one small row per flight. The collector keeps it up to date in the same transaction as the sightings, and like the sightings count it is never pruned. The rule and the counting are in `flights.py`.
+- Flights are counted exactly from the sightings still stored. For history older than that they come from the hourly totals, which are kept for good; on 30 days of a real receiver's data that gave 2,647 flights where the exact count was 2,649. If you go back to an older version for a while and then update again, the history is counted again, so nothing is missing.
+- On Military and Watchlist only flights with a sighting in that list count, so a plane you added to the watchlist last week shows last week's.
+- `/api/search`, `/api/military`, `/api/watchlist` and `/api/aircraft/{icao}` carry `flight_count` (`null` until the history is counted), Search adds `window_flights` when a date range is active, and each flight in `/api/aircraft/{icao}/flights` now has `sightings` beside `fixes`. API.md has the details.
+- The CSV exports and the Stats tab haven't changed.
+
 ## [3.4.209] — 2026-12-25
 
 **You can choose how long the sky may stay quiet before Aerodrome warns you.** Until now the status dot turned amber after three polls without an aircraft (3 minutes at the default poll interval), with a pop-up on the Live tab. If your receiver often has quiet spells, that happened again and again with nothing wrong. A new setting, **Warn about no aircraft** under Configuration → Receiver, lets you wait 10 or 30 minutes, 1, 3 or 12 hours, or never be warned, and it takes effect as soon as you save. Until that time is up the status stays green, and the Collector card on the Status page reads "Running, no aircraft right now" and says how long it has been quiet and when you'd get a warning. If you don't change the setting, the warning comes when it always did, and other problems, such as a receiver that doesn't answer or a full disk, show as before. Before you choose Never, keep in mind that a failed antenna can look just like a quiet sky, and Aerodrome won't warn you about that one.
