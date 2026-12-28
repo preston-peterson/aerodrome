@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.211 -->
+<!-- Version: 3.4.212 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -55,6 +55,8 @@ telemetry and a photo. Click an airport's code for its takeoffs and landings tod
 from there its own page: a year of takeoffs and landings, its busiest
 hours, runway use and who visits.
 
+![An airport's page](docs/screenshot-airport.png)
+
 Type an airport's code (KDFW or DFW) in the Live tab's Airport box, or use
 the buttons on its panel, to see only the aircraft arriving there or leaving
 it. Departures are the planes your receiver saw take off from it. Arrivals
@@ -77,6 +79,8 @@ callsign prefixes (RCH, NAVY, ARMY...), and special-aircraft lists.
 Special categories (AWACS, refueling, VIP transport, etc.) get their own
 labels where applicable.
 
+![Emergencies tab](docs/screenshot-emergencies.png)
+
 **Emergencies.** Every time a plane in range squawked 7700 (general
 emergency), 7600 (radio failure) or 7500 (hijack), kept for good. Each one
 says when, how long, and what the plane did next: where it landed, the code
@@ -96,7 +100,8 @@ any extreme value or list row to see the specific aircraft behind it.
 ever seen, going back as far as your retention window allows. Type a
 callsign, ICAO, type, country, or operator. Use parser tokens like
 `today`, `last:7d`, `hour:14`, `distance:50-100`, `military`,
-`watchlist`, `commercial`, `helicopter`, or a nearby airport's code
+`watchlist`, `commercial`, `helicopter`, `emergency` or `7700` for the
+planes that squawked one, or a nearby airport's code
 (`KDFW` or `DFW`) for a link to its page. Sortable columns, date-range
 presets, page-size control, CSV export, and shareable hash URLs.
 Each aircraft has its own page: its history, its takeoffs and landings, a
@@ -127,6 +132,8 @@ only that airport's arrivals and departures (`&show=arrivals` for one side);
 the flight-board layout then reads like an airport's arrivals screen.
 
 ![Display board — flight-board layout](docs/screenshot-board-flight.png)
+
+![Display board — one airport's arrivals and departures](docs/screenshot-board-airport.png)
 
 ## Architecture
 
@@ -209,7 +216,8 @@ aerodrome/
 │   ├── check_installers.py       installer-consistency release gate
 │   ├── check_faa_data.py         release gate — the lists built from the FAA registry are under 30 days old (--refresh)
 │   ├── build_overview_pdf.py     rebuilds docs/Aerodrome_Overview.pdf
-│   ├── screenshots.py            Playwright harness for docs/*.png
+│   ├── screenshots.py            takes docs/*.png: the real app, playing invented traffic
+│   ├── screenshot_traffic.py     the invented traffic
 │   ├── gen_type_classes.py       rebuilds type_classes.py from a local copy of ICAO DOC 8643
 │   ├── gen_faa_types.py          rebuilds faa_types.csv from the FAA aircraft registry and ICAO DOC 8643
 │   ├── gen_type_shapes.py        draws the map's aircraft silhouettes (static/shapes/, shapes-data.js)

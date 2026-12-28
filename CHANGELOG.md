@@ -19,6 +19,21 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.212] — 2026-12-27
+
+**Search now finds planes that squawked an emergency.** Type `7700` (general emergency), `7600` (radio failure) or `7500` (hijack) to see the planes that sent that code, or `emergency` for all three. Several codes together find any of them, and `squawk 7700` means the same as `7700`. Add other words as usual: `emergency C172` finds Cessna 172s that have squawked one. With a date, the emergency itself has to fall in it, so `7700 today` leaves out a plane you saw today that squawked last week. These are the same emergencies the Emergencies tab lists; that tab still says when each one was and how it ended.
+
+**The "Last 7 days" chart on the Stats tab counted too many planes.** A plane in range during three different hours of a day was counted three times. Each plane now counts once a day, so the bars will be lower after the update, and today's bar matches "Unique aircraft today". Nothing in your history was wrong, only the adding up, so past days are corrected too. The Unique, Military, Watchlist and PIA cards for today made the same mistake during the first hour after midnight, and that is fixed as well.
+
+**The pictures in the documentation show Aerodrome as it is now.** Every one is new, and the README has three more: the Emergencies tab, an airport's page, and the display board showing one airport's arrivals and departures. The planes in them are invented.
+
+### Behind the scenes
+
+- The Stats counts joined the hourly totals with a `UNION`, which removes duplicates, but does nothing when there is only one part to join. That is every whole-hour time zone, and it has been so for the 7-day chart since 3.4.152. They now count distinct addresses. New tests cover a plane seen in several hours of a day, and the first minutes after midnight, in four time zones.
+- `emergency` and the three codes become a sub-query on the `emergencies` table in `search.py`. docs/SEARCH_SYNTAX.md and API.md describe them.
+- `scripts/screenshots.py` no longer feeds pages hand-written answers. It plays eight days of invented traffic (`scripts/screenshot_traffic.py`) through the real collector and photographs the real app. Run it after a change to see it with a week of traffic behind it.
+- The Documentation page now shows `_word_` as italics, and no longer shows the README's hidden version line.
+
 ## [3.4.211] — 2026-12-26
 
 **US planes show the type they really are, and a new Emergencies tab keeps every emergency squawk.** A receiver looks up each plane's type by its address, and a US plane's address goes with its registration number. When a number moves to another plane, the lists receivers use can go on naming the old one, so a small home-built could show up as a business jet. Aerodrome now comes with the FAA's own record of what each US-registered plane is. When the receiver names a different type, or none at all, the FAA's is used: on the Live, Watchlist and Military tabs, in Search, on the plane's own page, and for the map's silhouettes.

@@ -19,7 +19,7 @@
 })();
 </script>
     <!-- theme:inline-fouc-end -->
-<!-- Version: 3.4.211 -->
+<!-- Version: 3.4.212 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Aerodrome Documentation</title>
@@ -282,6 +282,9 @@ function renderInline(text) {
     // Italic: *text* (but not **)
     text = text.replace(/(?<!\*)\*(?!\*)([^*\n]+?)\*(?!\*)/g, '<em>$1</em>');
 
+    // Italic: _text_, only around whole words (snake_case stays as it is)
+    text = text.replace(/(^|[\s(])_([^_\s](?:[^_\n]*[^_\s])?)_(?=[\s.,;:!?)]|$)/g, '$1<em>$2</em>');
+
     // Task list markers: - [ ] or - [x] — only at the very start of an <li>
     // body, which after list extraction is just the start of the string.
     text = text.replace(/^\[ \] /, '<input type="checkbox" disabled> ');
@@ -382,6 +385,9 @@ function renderMarkdown(md, opts) {
             out.push(`<pre><code class="lang-${lang}">${escapeHtml(buf.join('\n'))}</code></pre>`);
             continue;
         }
+
+        // --- Comment on a line of its own (the README's version mark) ---
+        if (/^<!--.*-->\s*$/.test(line)) { i++; continue; }
 
         // --- Horizontal rule ---
         if (/^---+\s*$/.test(line) || /^\*\*\*+\s*$/.test(line)) {

@@ -34,14 +34,6 @@ Checks:
      file it should depict (e.g. screenshot-live.png vs templates/index.html)
      means the template changed after the screenshot was captured.
 
-  7. Screenshot mock contract. The scripts/screenshots.py fixture returns
-     mock /api/* responses so the headless browser renders without a live
-     backend. Each mock must include the top-level fields the frontend
-     actually reads from the response — if they drift out of sync, the
-     screenshot renders with empty cells or zero counters and nobody
-     notices until a human looks at the PNG. Added in v2.41.34 after
-     v2.41.33 fixed exactly this class of bug on the /api/all mock.
-
 Exit codes:
   0  — no warnings, or warnings only (advisory mode).
   2  — a check failed hard (file system issue, not a drift warning).
@@ -50,7 +42,6 @@ Run:
   python3 scripts/check_docs.py
   python3 scripts/check_docs.py --verbose    # show every check result, not just warnings
 """
-import ast
 import re
 import sys
 from pathlib import Path
@@ -114,155 +105,6 @@ class DriftReport:
 # ---------------------------------------------------------------------------
 # Individual checks
 # ---------------------------------------------------------------------------
-
-def check_screenshot_mock_contract(report: DriftReport, verbose: bool = False):
-    """Validates the screenshot fixture's mock /api/* responses include the
-    top-level fields the frontend reads. Catches silent contract drift — the
-    kind of bug where the mock returns out-of-date field names, the frontend
-    reads missing fields as undefined, and the screenshot silently renders
-    with empty cells or zero counters.
-
-    This is a required-fields subset check, not full schema validation.
-    Extra fields in the mock don't break anything; missing required fields
-    do. The required-fields list is maintained here manually — it's the
-    contract between the frontend and the backend, and if it changes in
-    either direction this file is the one place to update.
-
-    Caught in practice (v2.41.33): the /api/all mock was returning the
-    pre-v2.40.1 field set (unique_aircraft, total_sightings) long after the
-    real endpoint had been rewritten to return the paginated set
-    (total_count, returned_count, offset, has_more). The screenshot silently
-    rendered with dashes in every data cell, and the "0 aircraft" counter,
-    because the frontend couldn't find the fields it reads.
-
-    Strategy:
-      1. Load scripts/screenshots.py as a module-like AST
-      2. Locate the `payloads` dict inside _build_fetch_stub
-      3. For each endpoint we have a contract for, check the corresponding
-         mock dict includes each required key
-      4. Report any missing as a drift warning
-    """
-    screenshot_py = REPO_ROOT / "scripts" / "screenshots.py"
-    if not screenshot_py.exists():
-        return  # nothing to check
-
-    # Required top-level fields per endpoint. Derived from grep of j.FOO
-    # patterns after each fetch() in the templates. Keep this in sync
-    # with the frontend — when a template starts reading a new field, add
-    # it here so mock drift is caught on the next check-docs run.
-    REQUIRED = {
-        'live':      ['aircraft', 'last_updated'],
-        'military':  ['aircraft', 'last_updated', 'retention_days'],
-        'watchlist': ['aircraft', 'last_updated', 'retention_days'],
-        # /api/all is paginated; total_count drives the header counter and
-        # has_more drives the Load More button. returned_count + offset are
-        # used by the Load More pagination math. This is the contract the
-        # v2.41.33 hotfix re-aligned the mock to match.
-        'all':       ['aircraft', 'total_count', 'returned_count',
-                      'offset', 'has_more'],
-        'status':    ['version'],
-        'stats':     ['groups'],
-        'ui_config': ['watchlist_alerts'],
-        'config':    [],  # many nested keys; top-level is dynamic
-        'perf':      [],  # diagnostic dump, shape-stable but keys vary by OS
-        'wl_entries': ['entries'],
-        # v3.4.147: the Updates page reads the first three (null when idle);
-        # v3.4.148: the Settings page reads `config` (null: no recovery);
-        # v3.4.149: and `restore` ({pending, result}; null in the mock).
-        'maintenance_status': ['busy', 'update', 'update_pending', 'config', 'restore'],
-    }
-
-    source = screenshot_py.read_text()
-    try:
-        tree = ast.parse(source)
-    except SyntaxError as e:
-        report.warn("Mock contract",
-                    f"Could not parse scripts/screenshots.py: {e}",
-                    "scripts/screenshots.py")
-        return
-
-    # Walk the AST to find the `payloads = { ... }` dict inside
-    # _build_fetch_stub. We look for an Assign to Name('payloads') with a
-    # Dict value whose keys are string constants.
-    payloads_dict = None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            tgt = node.targets[0]
-            if isinstance(tgt, ast.Name) and tgt.id == 'payloads' \
-                    and isinstance(node.value, ast.Dict):
-                payloads_dict = node.value
-                break
-    if payloads_dict is None:
-        report.warn("Mock contract",
-                    "Could not locate `payloads` dict in scripts/screenshots.py",
-                    "scripts/screenshots.py")
-        return
-
-    # For each endpoint key, find its value node and extract the keys it
-    # returns. The value can be a Dict literal (simple case), a Name
-    # referring to a module-level constant (UI_CFG, STATS, STATUS, etc.),
-    # or a Call like dict(...).
-    for i, key_node in enumerate(payloads_dict.keys):
-        if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
-            continue
-        endpoint_key = key_node.value
-        if endpoint_key not in REQUIRED:
-            if verbose:
-                print(f"  {DIM}  /api/{endpoint_key}: no contract declared "
-                      f"(not checked){RESET}")
-            continue
-        if not REQUIRED[endpoint_key]:
-            if verbose:
-                print(f"  {DIM}  /api/{endpoint_key}: contract intentionally "
-                      f"empty (not checked){RESET}")
-            continue
-
-        value_node = payloads_dict.values[i]
-        mock_keys = _extract_dict_keys(value_node, tree)
-        if mock_keys is None:
-            if verbose:
-                print(f"  {DIM}  (skipped {endpoint_key}: value is a "
-                      f"{type(value_node).__name__}){RESET}")
-            continue
-
-        required = set(REQUIRED[endpoint_key])
-        missing = required - mock_keys
-        if missing:
-            report.warn(
-                "Mock contract",
-                f"/api/{endpoint_key.replace('_', '/')} mock is missing "
-                f"required fields: {sorted(missing)} — frontend reads these "
-                f"but mock doesn't provide them, so screenshots will render "
-                f"with empty/zero values for this data",
-                "scripts/screenshots.py",
-            )
-        elif verbose:
-            print(f"  {DIM}  /api/{endpoint_key}: {len(required)} required "
-                  f"field(s) all present{RESET}")
-
-
-def _extract_dict_keys(node: ast.AST, tree: ast.Module) -> set | None:
-    """Given an AST node that should represent a dict (literal or a Name
-    binding to a dict literal at module scope), return the set of
-    top-level string keys. Returns None if the shape is too dynamic to
-    inspect statically."""
-    if isinstance(node, ast.Dict):
-        keys = set()
-        for k in node.keys:
-            if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                keys.add(k.value)
-        return keys
-    if isinstance(node, ast.Name):
-        # Look up the module-level binding for this name
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Assign) and len(n.targets) == 1 \
-                    and isinstance(n.targets[0], ast.Name) \
-                    and n.targets[0].id == node.id \
-                    and isinstance(n.value, ast.Dict):
-                return _extract_dict_keys(n.value, tree)
-        return None
-    return None
-
 
 def check_version_references(report: DriftReport, verbose: bool = False):
     """Flag files that mention a version string other than the current one
@@ -581,15 +423,18 @@ def check_screenshot_freshness(report: DriftReport, verbose: bool = False):
     pairs = [
         ("screenshot-live.png",           "templates/index.html"),
         ("screenshot-stats.png",          "templates/index.html"),
+        ("screenshot-emergencies.png",    "templates/index.html"),
+        ("screenshot-airport.png",        "templates/airport.html"),
+        ("screenshot-aircraft-details.png", "templates/aircraft.html"),
         ("screenshot-status.png",         "templates/status.html"),
         ("screenshot-config.png",         "templates/config.html"),
-        ("screenshot-updates.png",        "templates/updates.html"),
         ("screenshot-performance.png",    "templates/performance.html"),
         ("screenshot-logs.png",           "templates/logs.html"),
         ("screenshot-docs.png",           "templates/docs.html"),
         ("screenshot-board-radar.png",    "templates/board.html"),
         ("screenshot-board-flight.png",   "templates/board.html"),
         ("screenshot-board-hybrid.png",   "templates/board.html"),
+        ("screenshot-board-airport.png",  "templates/board.html"),
     ]
     for shot_name, tpl_name in pairs:
         shot = REPO_ROOT / "docs" / shot_name
@@ -629,7 +474,6 @@ def main(argv: list[str]) -> int:
         ("DOC_FILES on disk",       check_doc_files_exist),
         ("Overview PDF freshness",  check_pdf_freshness),
         ("Screenshot freshness",    check_screenshot_freshness),
-        ("Screenshot mock contract", check_screenshot_mock_contract),
     ]
     for label, fn in checks:
         if verbose:

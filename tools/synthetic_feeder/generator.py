@@ -11,7 +11,8 @@ Design notes:
   - Hermetic. ICAOs are random 6-char hex from the full 16M
     space. ~5% are picked from the US military range
     (AE0000-AFFFFF) so the watchlist/military classifier path
-    gets exercised. The remaining 95% are uniformly random.
+    gets exercised. The rest come from anywhere outside the US
+    block, whose addresses belong to real planes.
     Hexdb resolution will return negatives for everything,
     which is fine — that path is exercised and the negative
     cache is the production behaviour for unknown aircraft.

@@ -1680,6 +1680,217 @@ class TestPiaFilter(unittest.TestCase):
         self.assertEqual(second["rows"][0]["icao"], self.pia_icao)
 
 
+class TestEmergencyFilter(unittest.TestCase):
+    """v3.4.212: `emergency` / `emergencies` and the codes 7700 / 7600 / 7500.
+
+    Every one of them means "this plane has a row in the `emergencies`
+    table" (schema v25 — the records the Emergencies tab lists), and a date
+    window in the query applies to the EMERGENCY, not the sighting. The
+    emergencies table is created through schema_migrations, exactly as an
+    install gets it. All addresses and callsigns are invented."""
+
+    def setUp(self):
+        self.conn, self.path = _make_test_db()
+        from schema_migrations import _migration_v25_emergencies
+        _migration_v25_emergencies(self.conn)
+
+        self.conn.execute("DELETE FROM seen_aircraft")
+        self.conn.execute("DELETE FROM seen_aircraft_fts")
+        self.conn.execute("DELETE FROM sightings_hourly")
+
+        now = int(time.time())
+        # Hour-aligned two-hour window in the recent past, so the window
+        # tests never straddle midnight the way `today` could.
+        self.w0 = (now // 3600) * 3600 - 10 * 3600
+        self.w1 = self.w0 + 2 * 3600
+
+        # icao -> (registration, callsign, type, desc, sighting_count,
+        #         [(code, started_at, ended_at), ...])
+        self.emg = {
+            # 7700 entirely inside the window
+            "ABC001": ("N7700T", "EMG001", "B738", "Boeing 737-800", 30,
+                       [("7700", self.w0 + 1800, self.w1 - 1800)]),
+            # 7600 started before the window, ended inside it
+            "ABC002": ("N7600T", "EMG002", "A320", "Airbus A320", 20,
+                       [("7600", self.w0 - 7200, self.w0 + 1800)]),
+            # 7500 a day before the window — the plane is seen in the
+            # window, but its emergency is not
+            "ABC003": ("N7500T", "EMG003", "C172", "Cessna 172", 10,
+                       [("7500", self.w0 - 90000, self.w0 - 86400)]),
+            # never squawked an emergency code
+            "ABC004": ("N9999X", "PLN004", "B738", "Boeing 737-800", 40, []),
+        }
+        for ic, (reg, cs, atype, desc, count, events) in self.emg.items():
+            self.conn.execute("""INSERT INTO seen_aircraft (
+                icao, first_seen_at, first_callsign, first_aircraft_type,
+                registration, last_callsign, aircraft_type, aircraft_type_desc,
+                operator, country, last_lat, last_lon, last_seen_at,
+                sighting_count, fts_dirty
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+            (ic, now - 86400 * 3, cs, atype, reg, cs, atype, desc,
+             "Example Air", "United States", 37.5, -122.1, now - 600, count))
+            for code, s, e in events:
+                self.conn.execute(
+                    "INSERT INTO emergencies (started_at, icao, code, ended_at) "
+                    "VALUES (?, ?, ?, ?)", (s, ic, code, e))
+            # One hourly bucket inside the window for every plane: the
+            # windowed queries' "seen in the window" clause reads it, and
+            # the squawk sort reads its last_squawk.
+            last_squawk = {"ABC001": "7700", "ABC002": "7600",
+                           "ABC003": "7500", "ABC004": "1200"}[ic]
+            self.conn.execute(
+                "INSERT INTO sightings_hourly (icao, hour_bucket, callsign, "
+                " aircraft_type, sighting_count, first_seen_at, last_seen_at, "
+                " last_squawk) VALUES (?, ?, ?, ?, 5, ?, ?, ?)",
+                (ic, self.w0 + 3600, cs, atype, self.w0 + 3600,
+                 self.w0 + 5400, last_squawk))
+        self.conn.execute("""INSERT INTO seen_aircraft_fts (rowid, icao,
+                registration, last_callsign, aircraft_type, aircraft_type_desc,
+                operator, country)
+            SELECT rowid, icao, registration, last_callsign, aircraft_type,
+                   aircraft_type_desc, operator, country FROM seen_aircraft""")
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+        os.unlink(self.path)
+
+    def _icaos(self, result):
+        self.assertNotIn("error", result)
+        self.assertEqual(result["total_count"], len(result["rows"]))
+        return sorted(r["icao"] for r in result["rows"])
+
+    def _windowed(self, q):
+        """parse_query output with the fixed window as its time_range."""
+        parsed = parse_query(q)
+        parsed["time_range"] = (self.w0, self.w1)
+        return parsed
+
+    def test_each_code_finds_only_its_plane(self):
+        for code, ic in (("7700", "ABC001"), ("7600", "ABC002"),
+                        ("7500", "ABC003")):
+            self.assertEqual(self._icaos(execute_search(
+                self.conn, parse_query(code))), [ic], code)
+
+    def test_emergency_finds_every_plane_that_squawked(self):
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("emergency"))),
+            ["ABC001", "ABC002", "ABC003"])
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("EMERGENCIES"))),
+            ["ABC001", "ABC002", "ABC003"])   # any case, the plural too
+
+    def test_two_codes_find_either(self):
+        # parse_query merges same-field "in" filters, so this is one code
+        # IN ('7700','7600') — either code counts.
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("7700 7600"))),
+            ["ABC001", "ABC002"])
+
+    def test_emergency_with_a_code_ands(self):
+        # `emergency 7700` is two AND'd clauses, so it equals `7700`.
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("emergency 7700"))),
+            self._icaos(execute_search(self.conn, parse_query("7700"))))
+
+    def test_squawk_before_a_code_is_dropped(self):
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("squawk 7700"))),
+            ["ABC001"])
+        # Parser-level: the word is consumed, the filter is the code's alone.
+        for q in ("emergency squawk", "emergency squawks", "squawk emergency"):
+            parsed = parse_query(q)
+            self.assertEqual((parsed["filters"], parsed["free_text"]),
+                             (parse_query("emergency")["filters"], []), q)
+        self.assertEqual(parse_query("squawk 7700")["filters"],
+                         parse_query("7700")["filters"])
+        self.assertEqual(parse_query("SQUAWK 7700")["free_text"], [])
+
+    def test_squawk_alone_stays_free_text(self):
+        r = parse_query("squawk")
+        self.assertEqual(r["filters"], [])
+        self.assertEqual(r["free_text"], ["squawk"])
+        # No fixture text contains it, so the FTS search honestly finds
+        # nothing — while the emergency filter still finds its three.
+        self.assertEqual(self._icaos(execute_search(self.conn, r)), [])
+        self.assertEqual(len(execute_search(
+            self.conn, parse_query("emergency"))["rows"]), 3)
+
+    def test_type_word_ands_with_the_code(self):
+        # ABC001 is the 7700 plane and a B738; ABC004 is a B738 that never
+        # squawked, so `7700 B738` narrows to ABC001 and `7600 B738` is empty.
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("7700 B738"))),
+            ["ABC001"])
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("7600 B738"))),
+            [])
+        self.assertEqual(  # control: the type alone still finds the squawkless one
+            self._icaos(execute_search(self.conn, parse_query("B738"))),
+            ["ABC001", "ABC004"])
+
+    def test_window_finds_inside_and_tail_overlap_only(self):
+        # ABC001's emergency is inside the window, ABC002's overlaps its
+        # end, ABC003's ended a day before it — the plane is seen in the
+        # window, but the emergency isn't, so ABC003 is NOT found.
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, self._windowed("emergency"))),
+            ["ABC001", "ABC002"])
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, self._windowed("7600"))),
+            ["ABC002"])
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, self._windowed("7500"))),
+            [])
+        # The same query without the window does find ABC003 — the miss is
+        # the emergency's date, not the plane's sightings.
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("7500"))),
+            ["ABC003"])
+
+    def test_window_through_from_ts_to_ts(self):
+        # The date buttons' explicit range: same overlap rule, and it
+        # overrides any window the parser extracted.
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("emergency"),
+                                       from_ts=self.w0, to_ts=self.w1)),
+            ["ABC001", "ABC002"])
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parse_query("7500"),
+                                       from_ts=self.w0 - 90000, to_ts=self.w1)),
+            ["ABC003"])
+        # Preset wins: a parser window that would exclude ABC003's old
+        # emergency is replaced by the explicit range that includes it.
+        parsed = self._windowed("7500")
+        self.assertEqual(
+            self._icaos(execute_search(self.conn, parsed,
+                                       from_ts=self.w0 - 90000, to_ts=self.w1)),
+            ["ABC003"])
+
+    def test_sort_by_squawk_still_works(self):
+        r = execute_search(self.conn, parse_query("emergency"),
+                           order="squawk", direction="asc")
+        self.assertNotIn("error", r)
+        self.assertEqual([row["last_squawk"] for row in r["rows"]],
+                         ["7500", "7600", "7700"])
+        self.assertEqual([row["icao"] for row in r["rows"]],
+                         ["ABC003", "ABC002", "ABC001"])
+
+    def test_paging_over_emergency_results(self):
+        first = execute_search(self.conn, parse_query("emergency"),
+                               limit=2, offset=0)
+        second = execute_search(self.conn, parse_query("emergency"),
+                                limit=2, offset=2)
+        for page in (first, second):
+            self.assertNotIn("error", page)
+            self.assertEqual(page["total_count"], 3)
+        self.assertEqual(len(first["rows"]), 2)
+        self.assertEqual(len(second["rows"]), 1)
+        seen = [r["icao"] for r in first["rows"] + second["rows"]]
+        self.assertEqual(sorted(seen), ["ABC001", "ABC002", "ABC003"])
+        self.assertEqual(len(seen), len(set(seen)))   # pages don't repeat
+
+
 # v2.53.0: detail page data + chip derivation
 class TestDetailPageData(unittest.TestCase):
     """Tests for detail_page_data_for_aircraft.

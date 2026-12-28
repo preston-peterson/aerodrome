@@ -332,6 +332,19 @@ def parse_query(q: str, date_format: str = "MDY",
                     consumed[j] = True
                 break  # restart this span_len scan with one fewer position
 
+    # `squawk` beside an emergency code or the word emergency is read as the
+    # word, not a search term: `squawk 7700` means exactly `7700`, `emergency
+    # squawks` exactly `emergency`. Mark it consumed so the second pass never
+    # sends it to free text. Anywhere else ("squawk" alone, "squawk today")
+    # it stays a free-text token.
+    def names_emergency(i: int) -> bool:
+        return 0 <= i < len(tokens) and bool(
+            _SQUAWK_RE.match(tokens[i]) or tokens[i].lower() in ("emergency", "emergencies"))
+    for i, tok in enumerate(tokens):
+        if not consumed[i] and tok.lower() in ("squawk", "squawks") and (
+                names_emergency(i + 1) or names_emergency(i - 1)):
+            consumed[i] = True
+
     # Second pass: single-token classification on remaining tokens
     windows: List[Dict[str, Any]] = []
     hours: List[Dict[str, Any]] = []
@@ -481,6 +494,16 @@ def _classify_single_token(tok: str, countries_lower: Dict[str, str],
     if lower == "pia":
         return {"kind": "filter", "filter": {
             "field": "pia", "match": "boolean", "value": True
+        }}
+    # Emergency squawk: "emergency" / "emergencies" finds every plane with a
+    # row in the emergencies table — the same records the Emergencies tab
+    # lists. It can't be a column filter because the history lives in its own
+    # table (schema v25); _emergency_clause below turns it into a sub-query.
+    # The codes themselves (7700 / 7600 / 7500) narrow it to one code and
+    # share that clause.
+    if lower in ("emergency", "emergencies"):
+        return {"kind": "filter", "filter": {
+            "field": "emergency", "match": "boolean", "value": True
         }}
 
     # v2.91.0: category tokens (commercial / general_aviation / helicopter /
@@ -710,14 +733,17 @@ def _classify_single_token(tok: str, countries_lower: Dict[str, str],
             "field": "icao", "match": "exact", "value": tok.upper()
         }}
 
-    # Emergency squawk
+    # Emergency squawk: the three emergency codes each mean "this plane has a
+    # matching row in the emergencies table", so the filter is an "in" list of
+    # codes — parse_query's same-field merge unions several codes into one
+    # OR (`7700 7600` = either). _build_where turns it into the
+    # _emergency_clause sub-query; the Emergencies tab shows when each one
+    # happened. (Checked before the date patterns on purpose: as a 4-digit
+    # string "7700" would otherwise look like a year.)
     if _SQUAWK_RE.match(tok):
-        # Squawk isn't currently a column on seen_aircraft (we'd need
-        # to denormalize last_squawk for it to be a filter). For now
-        # this falls through. Filed in design doc; user-visible
-        # behavior: typing "7700" matches free text, finds nothing
-        # useful. Fix is a Phase 2.5 schema add.
-        return None
+        return {"kind": "filter", "filter": {
+            "field": "emergency_code", "match": "in", "value": [tok]
+        }}
 
     # Date patterns
     date_window = _try_parse_date(tok, date_format, tz)
@@ -1466,6 +1492,18 @@ def _build_where(parsed: Dict[str, Any],
                 params.append(hi * to_km)
             clauses.append(" AND ".join(sub_clauses))
             continue
+        # v3.4.212: emergency squawk codes (`7700`/`7600`/`7500`). Not a
+        # seen_aircraft column — like distance, this bypasses the generic
+        # column grouping and builds its own clause (shared with the
+        # `emergency` boolean filter via _emergency_clause). The codes
+        # arrived pre-merged by parse_query's same-field "in" union, so
+        # `7700 7600` is one OR'd IN list.
+        if f.get("field") == "emergency_code" and f.get("match") == "in":
+            c, p = _emergency_clause(parsed.get("time_range"),
+                                     codes=f.get("value") or [])
+            clauses.append(c)
+            params.extend(p)
+            continue
         gid = f.get("ambiguous_group")
         grouped.setdefault(gid, []).append(f)
 
@@ -1538,6 +1576,10 @@ def _boolean_filter_clauses(parsed: Dict[str, Any],
          The 22,637 privacy-address ranges are too many to inline as
          SQL, so the check happens in Python per candidate row.
 
+    emergency: an IN sub-query over the emergencies table (the same
+               rows the Emergencies tab lists), shared with the
+               emergency_code filter — see _emergency_clause.
+
     Returns (clauses, params). Both lists may be empty if no
     boolean filter is present.
     """
@@ -1554,6 +1596,10 @@ def _boolean_filter_clauses(parsed: Dict[str, Any],
     )
     has_pia = any(
         f.get("field") == "pia" and f.get("match") == "boolean"
+        for f in parsed["filters"]
+    )
+    has_emergency = any(
+        f.get("field") == "emergency" and f.get("match") == "boolean"
         for f in parsed["filters"]
     )
     # v2.69.0 (Phase 3): first_seen_today filter. The day-boundary
@@ -1606,6 +1652,14 @@ def _boolean_filter_clauses(parsed: Dict[str, Any],
                        "AND aerodrome_is_pia(seen_aircraft.icao) = 1")
         params.extend(_PIA_BOUNDS)
 
+    # Emergency squawk (any code): the emergencies sub-query. AND's with a
+    # code filter the same way `mil` AND's with a type — two independent
+    # clauses (`emergency 7700` behaves like `7700`, just restated).
+    if has_emergency:
+        em_clause, em_params = _emergency_clause(parsed.get("time_range"))
+        clauses.append(em_clause)
+        params.extend(em_params)
+
     if first_seen_today_filter is not None:
         rng = first_seen_today_filter.get("first_seen_range")
         if rng:
@@ -1632,6 +1686,46 @@ def _boolean_filter_clauses(parsed: Dict[str, Any],
             params.extend(peak_icaos)
 
     return clauses, params
+
+
+def _emergency_clause(time_range: Optional[Tuple[int, int]],
+                      codes: Optional[List[str]] = None
+                      ) -> Tuple[str, List[Any]]:
+    """Shared SQL for both emergency filters: "this plane has a row in
+    `emergencies`" (schema v25 — the records the Emergencies tab lists).
+
+    Args:
+      time_range: the query's window (parsed["time_range"]), or None. When
+          set, the EMERGENCY must overlap it — not the sighting. `7700
+          today` is planes that squawked today, not planes seen today that
+          squawked in June. A row is one emergency from its first sighting
+          on the code (started_at) to its last (ended_at), so overlap is
+          `started_at < t1 AND ended_at >= t0` against the half-open
+          [t0, t1) window.
+      codes: the code list from `7700`/`7600`/`7500` tokens, or None for
+          any code (the `emergency` keyword). An empty list is degenerate
+          and matches nothing, same defence as _filter_clause's IN.
+
+    Returns (clause, params), every value a bound parameter in clause
+    order. Same-plane rows in several codes' sub-queries can't duplicate:
+    the IN is a set test on seen_aircraft.
+    """
+    if codes is not None and not codes:
+        return ("1=0", [])
+    conds: List[str] = []
+    params: List[Any] = []
+    if codes:
+        conds.append(f"code IN ({','.join('?' * len(codes))})")
+        params.extend(codes)
+    if time_range:
+        t0, t1 = time_range
+        conds.append("started_at < ?")
+        params.append(t1)
+        conds.append("ended_at >= ?")
+        params.append(t0)
+    where = f" WHERE {' AND '.join(conds)}" if conds else ""
+    return (f"seen_aircraft.icao IN (SELECT icao FROM emergencies{where})",
+            params)
 
 
 def _watchlist_match_clause(watchlist_config: Optional[List[Dict[str, Any]]],

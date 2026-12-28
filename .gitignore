@@ -43,6 +43,10 @@ config-80*.yaml
 # any time; no reason to ship it in releases.
 scripts/doc8643.csv
 
+# --- Admin header audit ---
+# scripts/admin_audit.py writes its pictures here, for looking at once.
+/screenshots/
+
 # --- Logs ---
 # install.sh creates the logs/ directory at runtime; tracker.log etc. live
 # inside. Nothing in there should be committed.

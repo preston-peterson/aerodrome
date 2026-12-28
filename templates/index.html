@@ -1,4 +1,4 @@
-<!-- Version: 3.4.211 -->
+<!-- Version: 3.4.212 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7066,6 +7066,11 @@ const FILTER_FIELD_LABELS = {
     // PIA (FAA privacy address) — the chip reads "PIA", same word as the
     // PIA pill on the rows it matches.
     'pia': 'PIA',
+    // v3.4.212: emergency squawk filters. `emergency` is the boolean chip
+    // ("Emergency"); the codes `7700`/`7600`/`7500` merge into one
+    // emergency_code filter whose chip reads "Squawked 7700, 7600".
+    'emergency': 'Emergency',
+    'emergency_code': 'Squawked',
     // v2.65.0 (Phase 2): distance range filter (`distance:50-100`).
     // The chip renderer special-cases match==='range' below to format
     // the value as "50–100 mi" rather than the raw [50, 100] array.
@@ -7219,9 +7224,12 @@ function _renderFilterChips(){
             </span>`);
             return;
         }
+        // v3.4.212: an "in" filter's value is a list (multiple squawk codes);
+        // join it so two codes read "7700, 7600", not the raw array's commas.
+        const chipValue = Array.isArray(f.value) ? f.value.join(', ') : f.value;
         chips.push(`<span class="filter-chip">
             <span class="label">${escapeHtml(label)}</span>
-            <span class="value">${escapeHtml(f.display || f.value)}</span>
+            <span class="value">${escapeHtml(f.display || chipValue)}</span>
             <button type="button" class="remove-btn" title="Remove this filter"
                     onclick="removeFilterChip('filter', ${f._idx})">×</button>
         </span>`);
@@ -8067,6 +8075,10 @@ function _renderSearchHelp(){
         <div class="help-row">
             <span class="help-label">Privacy address</span>
             <span class="help-examples"><code>pia</code> <span style="color:var(--t3);font-family:var(--font);">— matches planes using an FAA privacy address</span></span>
+        </div>
+        <div class="help-row">
+            <span class="help-label">Emergency squawk</span>
+            <span class="help-examples"><code>7700</code><code>emergency today</code> <span style="color:var(--t3);font-family:var(--font);">— planes that squawked an emergency (7700 / 7600 / 7500); with a date, the squawk itself happened then</span></span>
         </div>
         <div class="help-row">
             <span class="help-label">Watchlist</span>

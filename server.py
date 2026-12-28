@@ -1,4 +1,4 @@
-# Version: 3.4.211
+# Version: 3.4.212
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -5817,7 +5817,8 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         def _today_parts(rollup_sql: str, raw_sql: str):
             """SELECTs (and their params) covering today: rollup_sql takes
             `hour_bucket >= ? AND hour_bucket < ?`, raw_sql `seen_at >= ? AND
-            seen_at < ?`, in that order."""
+            seen_at < ?`, in that order. Often it's only one, and then a UNION
+            of them removes no duplicates: count DISTINCT icao."""
             parts, params = [], []
             if _today_whole:
                 parts.append(rollup_sql)
@@ -5976,7 +5977,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                 parts, params = _today_parts(
                     "SELECT icao FROM sightings_hourly WHERE hour_bucket >= ? AND hour_bucket < ?",
                     "SELECT icao FROM all_sightings WHERE seen_at >= ? AND seen_at < ?")
-                row = q(f"SELECT COUNT(*) AS n FROM ({' UNION '.join(parts)})", params)
+                row = q(f"SELECT COUNT(DISTINCT icao) AS n FROM ({' UNION '.join(parts)})", params)
                 result["cards"]["unique_today"] = row[0]["n"] if row else 0
 
             if card_check("peak_simultaneous"):
@@ -6031,7 +6032,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                     parts, params = _today_parts(
                         "SELECT icao FROM military_hourly WHERE hour_bucket >= ? AND hour_bucket < ?",
                         "SELECT icao FROM military_sightings WHERE seen_at >= ? AND seen_at < ?")
-                    row = q(f"SELECT COUNT(*) AS n FROM ({' UNION '.join(parts)})", params)
+                    row = q(f"SELECT COUNT(DISTINCT icao) AS n FROM ({' UNION '.join(parts)})", params)
                 else:
                     row = q(
                         "SELECT COUNT(DISTINCT icao) AS n FROM military_sightings "
@@ -6049,7 +6050,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                     parts, params = _today_parts(
                         "SELECT icao FROM watchlist_hourly WHERE hour_bucket >= ? AND hour_bucket < ?",
                         "SELECT icao FROM watchlist_sightings WHERE seen_at >= ? AND seen_at < ?")
-                    row = q(f"SELECT COUNT(*) AS n FROM ({' UNION '.join(parts)})", params)
+                    row = q(f"SELECT COUNT(DISTINCT icao) AS n FROM ({' UNION '.join(parts)})", params)
                 else:
                     row = q(
                         "SELECT COUNT(DISTINCT icao) AS n FROM watchlist_sightings "
@@ -6066,7 +6067,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                 parts, params = _today_parts(
                     "SELECT icao FROM sightings_hourly WHERE hour_bucket >= ? AND hour_bucket < ?",
                     "SELECT icao FROM all_sightings WHERE seen_at >= ? AND seen_at < ?")
-                today_icaos = q(f"SELECT icao FROM ({' UNION '.join(parts)})", params)
+                today_icaos = q(f"SELECT DISTINCT icao FROM ({' UNION '.join(parts)})", params)
                 result["cards"]["pia_today"] = sum(1 for r in today_icaos if is_pia(r["icao"]))
 
             if card_check("first_last_contact"):
@@ -6765,7 +6766,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                                "WHERE hour_bucket >= ? AND hour_bucket < ?"] if whole else []
                     selects += ["SELECT icao FROM all_sightings "
                                 "WHERE seen_at >= ? AND seen_at < ?"] * len(edges)
-                    row = q(f"SELECT COUNT(*) AS n FROM ({' UNION '.join(selects)})",
+                    row = q(f"SELECT COUNT(DISTINCT icao) AS n FROM ({' UNION '.join(selects)})",
                             tuple(v for pair in ([whole] if whole else []) + edges for v in pair))
                     b["n"] = row[0]["n"] if row else 0
                     # Strip internal fields the frontend doesn't need

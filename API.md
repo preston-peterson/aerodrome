@@ -63,7 +63,7 @@ Core endpoints the dashboard's tabs consume. All return a list of aircraft objec
 | GET | `/api/search/aircraft/{icao}` | One aircraft's record in the form Search lists it |
 | GET | `/api/search/suggestions` | Example queries built from this install's own data |
 
-`/api/search` is the canonical "browse every aircraft" endpoint — replaces the old `/api/all` (which was removed in v2.67.0 alongside the All tab). It accepts a parsed query string (`q=`) plus optional filters and pagination. See `search.py` for the parser grammar (callsigns, ICAO, types, countries, operators, dates, `today`, `hour:N`, `distance:LO-HI`, `military`, `watchlist`, and since 3.4.207 `pia`: planes on an FAA privacy address, from the list in `pia.py`).
+`/api/search` is the canonical "browse every aircraft" endpoint — replaces the old `/api/all` (which was removed in v2.67.0 alongside the All tab). It accepts a parsed query string (`q=`) plus optional filters and pagination. See `search.py` for the parser grammar (callsigns, ICAO, types, countries, operators, dates, `today`, `hour:N`, `distance:LO-HI`, `military`, `watchlist`, since 3.4.207 `pia`: planes on an FAA privacy address, from the list in `pia.py`, and since 3.4.212 `emergency` / `emergencies` and the squawk codes `7700` / `7600` / `7500`: planes with a row in the `emergencies` table — the Emergencies tab's records — where a date window in the query applies to the squawk itself, not the sighting).
 
 ## Watchlist management
 

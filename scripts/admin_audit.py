@@ -2,8 +2,8 @@
 """
 Admin-page consistency audit harness.
 
-Renders every admin page using the same Playwright + mock-data infrastructure
-as scripts/screenshots.py, but instead of producing one PNG per page for
+Renders every admin page from the same running app and invented data as
+scripts/screenshots.py, but instead of producing one PNG per page for
 documentation, it crops each page to its header region (top ~140px) and
 composes them into a single vertical strip. Drift in header structure —
 extra elements, missing buttons, different spacing, off-by-one alignment —
@@ -39,15 +39,11 @@ import asyncio
 import sys
 from pathlib import Path
 
-from playwright.async_api import async_playwright
 from PIL import Image, ImageDraw, ImageFont
 
-# Reuse the heavy lifting from screenshots.py — mock data, fetch stubs,
-# template render helper. Importing rather than reimplementing because
-# all that machinery is already known-working and stays in sync with
-# the templates as they evolve.
+# The running app and its invented data are screenshots.py's.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from screenshots import _render  # noqa: E402
+import screenshots  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Paths and config
@@ -70,7 +66,7 @@ HEADER_HEIGHT = 140
 # top region is fully rendered (HEADER_HEIGHT + some breathing room).
 VIEWPORT = {'width': 1400, 'height': 700}
 
-# Pages to audit. Each entry: (template_name, page_label, ready_fn or None).
+# Pages to audit. Each entry: (path, page_label, about the computer it runs on).
 #
 # Inclusion rule: pages that should share the common admin header pattern
 # (Aerodrome logo, nav tabs, version+timestamp on the right, gear menu).
@@ -83,11 +79,11 @@ VIEWPORT = {'width': 1400, 'height': 700}
 # is refactored to share the standard header, it should already be in
 # this list — the audit catches the drift.
 ADMIN_PAGES = [
-    ('status.html',                  'Status',                    None),
-    ('config.html',                  'Configuration',             None),
-    ('logs.html',                    'Logs',                      None),
-    ('performance.html',             'Performance',               None),
-    ('docs.html',                    'Documentation',             None),
+    ('/status',        'Status',        True),
+    ('/config',        'Configuration', True),
+    ('/logs',          'Logs',          True),
+    ('/performance',   'Performance',   True),
+    ('/documentation', 'Documentation', False),
 ]
 
 
@@ -95,27 +91,10 @@ ADMIN_PAGES = [
 # Capture
 # ---------------------------------------------------------------------------
 
-async def _capture_header(browser, template_name: str, label: str, ready_fn):
-    """Render a page and return its top HEADER_HEIGHT pixels as a PIL Image.
-
-    Uses screenshots.py's _render helper so all the mock-data and fetch-stub
-    setup works identically. The clip parameter on Playwright's screenshot()
-    lets us snap just the header region without cropping after the fact.
-    """
-    out_path = AUDIT_DIR / f'__tmp_{template_name.replace(".", "_")}.png'
-    await _render(
-        browser,
-        template_name,
-        out_path,
-        viewport=VIEWPORT,
-        ready_fn=ready_fn,
-        clip={
-            'x': 0,
-            'y': 0,
-            'width': VIEWPORT['width'],
-            'height': HEADER_HEIGHT,
-        },
-    )
+async def _capture_header(browser, path: str, machine: bool):
+    """The top HEADER_HEIGHT pixels of a page of the app screenshots.py runs, as a PIL Image."""
+    out_path = await screenshots._shoot(browser, path, f'__tmp{path.replace("/", "_")}.png',
+                                        viewport=VIEWPORT, machine=machine, height=HEADER_HEIGHT)
     img = Image.open(out_path).convert('RGB')
     out_path.unlink()  # cleanup tmp; the strip image is the deliverable
     return img
@@ -212,16 +191,14 @@ async def main():
     print(f"Pages: {len(ADMIN_PAGES)}\n")
 
     captures = []
-    async with async_playwright() as p:
-        browser = await p.chromium.launch()
-        for template, label, ready in ADMIN_PAGES:
+    screenshots.OUT_DIR = AUDIT_DIR
+    async with screenshots.running(days=1) as browser:
+        for path, label, machine in ADMIN_PAGES:
             print(f"  → {label}")
             try:
-                img = await _capture_header(browser, template, label, ready)
-                captures.append((label, img))
+                captures.append((label, await _capture_header(browser, path, machine)))
             except Exception as e:
                 print(f"    ! failed: {e}")
-        await browser.close()
 
     if not captures:
         print("\nNo captures succeeded. Check that templates render under the screenshots.py mock data.")

@@ -3,7 +3,8 @@
 The Search tab supports a free-form text query that the parser interprets
 into one or more filters plus optional free-text matching. Multiple
 filters AND together (an aircraft must match all of them), with one
-exception: several Category words OR together.
+exception: several Category words OR together, and so do several
+emergency codes.
 
 ## Field types
 
@@ -102,6 +103,29 @@ Search uses the list of privacy addresses that ships with Aerodrome, checked
 when you search. A plane the map marks PIA only because your receiver's feed
 flagged it (an address newer than that list) is marked while it's in range,
 but `pia` won't find it afterwards.
+
+### Emergency squawks
+Match aircraft that squawked an emergency code, from the same records the
+Emergencies tab lists:
+
+- `7700` — general emergency
+- `7600` — radio failure
+- `7500` — hijack
+- `emergency` (or `emergencies`) — any of the three
+
+`squawk` beside a code or beside `emergency` is just a word: `squawk 7700`
+means the same as `7700`. Several codes together match **any** of them, like
+the category words: `7600 7700` finds radio failures and general
+emergencies. Combine with other tokens as usual:
+
+- `7700 today` — planes that squawked a general emergency today
+- `emergency C172` — Cessna 172s that have squawked any emergency code
+
+When the query has a date (or `today`), the window applies to the
+**emergency itself**, not to the sighting: `7700 today` won't list a plane
+that was seen today but squawked 7700 back in June. An emergency counts if any
+part of it overlaps the window. The Emergencies tab shows when each squawk
+happened and how it ended.
 
 ### Category
 Match aircraft by broad category:

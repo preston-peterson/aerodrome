@@ -18,5 +18,6 @@
 /scripts/build_overview_pdf.py export-ignore
 /scripts/tech_debt_audit.py export-ignore
 /scripts/screenshots.py export-ignore
+/scripts/screenshot_traffic.py export-ignore
 /scripts/reviewed-doc-images.sha256 export-ignore
 test_*.py export-ignore

@@ -3,53 +3,45 @@
 Helper scripts that don't run as part of the Aerodrome service. Everything
 here is developer / maintainer tooling, safe to ignore at runtime.
 
-The release tooling (`screenshots.py`, `check_release_zip.py`,
+The release tooling (`screenshots.py`, `screenshot_traffic.py`, `check_release_zip.py`,
 `check_installers.py`, `check_faa_data.py`, `check_docs.py`, `build_overview_pdf.py`,
 `tech_debt_audit.py`, `package-release.sh`, `publish-release.sh`) is in the
 repository only: the release download leaves it out (`.gitattributes`).
 
 ## `screenshots.py`
 
-Regenerates every PNG in `docs/` from the current HTML templates using
-Playwright and synthetic mock data. No live receiver, no real aircraft
-data, no PII.
+Takes every picture in `docs/`. It copies the tree to a scratch folder, plays
+eight days of invented traffic over San Francisco Bay (`screenshot_traffic.py`)
+through the real collector into a throwaway database, starts the real app on it
+and photographs the pages. So the pictures show what the app really does with
+traffic like that. No live receiver, no real aircraft, nothing about the computer
+it runs on: pages about the machine (Status, Logs, Performance, Configuration)
+get made-up answers (`MACHINE_ANSWERS`), and photos and routes are placeholders.
 
-**When to run:**
+**When to run:** after a change that makes a picture look out of date, or when a
+feature deserves a picture of its own.
 
-See `CONTRIBUTING.md` → *"Updating screenshots"* for the full policy. In
-short: after any UI change that would make an existing screenshot look
-wrong (new tab, new form field visible in an existing shot, reworked
-layout, etc.), or when adding a feature big enough to warrant its own
-screenshot.
-
-**How to run** (from the repo root):
+**How to run** (from the repo root; about a minute):
 
 ```bash
-pip install playwright
+pip install -r requirements-dev.txt
 playwright install chromium
-python3 scripts/screenshots.py
+python3 scripts/screenshots.py                 # all of them
+python3 scripts/screenshots.py live stats      # just these
 ```
 
-Output goes to `docs/screenshot-*.png`, overwriting the existing files.
-Review the results visually before committing — the harness prints JS
-errors if the mock data has drifted from what the templates now expect,
-but subtle layout regressions still need a human eye.
+It overwrites `docs/screenshot-*.png`. Look at every new picture before committing.
+The dark map needs a CARTO key in `AERODROME_SCREENSHOT_CARTO_KEY`.
 
-**Adding a new screenshot:**
+**Adding a picture:**
 
-1. Add a new `screenshot_foo(browser)` async function following the same
-   pattern as the existing ones.
-2. Append the function to the list in `main()`.
-3. Add a corresponding entry to the Screenshots section in `README.md`.
-4. Run the script and verify the new PNG looks right.
+1. Add a `screenshot_foo(browser)` function like the others, with the file name
+   written out in it (the release gate reads it from there).
+2. Add it to the `renderers` list in `main()`.
+3. Show it in `README.md` where it helps.
 
-**When the harness crashes:**
-
-If the script fails with errors like `Cannot read properties of undefined`,
-it usually means a template now reads a field that the mock data doesn't
-provide (or provides in the wrong shape). Look at the error path in the
-template file, then update the corresponding payload constant near the
-top of `screenshots.py`.
+**Changing the traffic:** a new US plane needs a tail number that nobody holds.
+`TAILS` in `screenshot_traffic.py` lists some that appear nowhere in the FAA's files.
 
 ## `check_release_zip.py`
 
@@ -283,7 +275,7 @@ python3 scripts/shape_coverage.py --no-doc        # skip DOC 8643 entirely (offl
 ## `admin_audit.py`
 
 Header-consistency check for the admin pages. Renders each admin page with the
-same Playwright and mock-data setup as `screenshots.py`, crops each to its
+same running app and invented data as `screenshots.py`, crops each to its
 header and stacks them into one strip, so drift between pages is visible at a
 glance. Run it before shipping a change to an admin-page template or the shared
 header.

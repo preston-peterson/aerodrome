@@ -17,6 +17,7 @@ import yaml
 
 import collector
 import hexdb_resolver
+import pia
 import search
 import server
 import tzwindow
@@ -585,6 +586,38 @@ class TestThroughTheApp(_DbCase):
         self.assertEqual(cards["highest_altitude"]["icao"], "A00010")
         self.assertEqual(cards["lowest_altitude"]["icao"], "A00010")
         self.assertEqual((cards["fastest"] or {}).get("icao"), "A00010")
+
+    def test_a_plane_seen_in_several_hours_of_a_day_is_one_plane(self):
+        """The 7-day card counted it once an hour in every whole-hour zone."""
+        for name in self.TZ_NAMES:
+            with self.subTest(timezone=name or "(system)"):
+                self.reset()
+                self.app_for(name)
+                tz = tzwindow.resolve_tz(self.cfg)
+                yesterday = date.fromordinal(tzwindow.today(tz, int(time.time())).toordinal() - 1)
+                start, _ = tzwindow.day_bounds(yesterday, tz)
+                for hour in (9, 10, 14):
+                    self.sight("A00011", start + hour * 3600 + 60)
+                self.sight("A00012", start + 9 * 3600 + 60)
+                days = {b["date"]: b["n"] for b in self.endpoint("/api/stats")()["cards"]["daily_counts_7d"]}
+                self.assertEqual(days[yesterday.isoformat()], 2)
+                self.assertEqual(self.api_search(yesterday.isoformat())["total_count"], 2)
+
+    def test_the_today_cards_count_planes_in_the_first_hour_of_the_day(self):
+        """Just after midnight the day has no whole hour yet, only raw sightings."""
+        for name in self.TZ_NAMES:
+            with self.subTest(timezone=name or "(system)"):
+                self.reset()
+                self.app_for(name)
+                tz = tzwindow.resolve_tz(self.cfg)
+                start, _ = tzwindow.day_bounds(tzwindow.today(tz, int(time.time())), tz)
+                pia_address = f"{pia._STARTS[0]:06X}"
+                for minute in (2, 5, 9):
+                    self.sight("A00013", start + minute * 60)
+                    self.sight(pia_address, start + minute * 60)
+                with mock.patch("time.time", return_value=start + 900):
+                    cards = self.endpoint("/api/stats")()["cards"]
+                self.assertEqual((cards["unique_today"], cards["pia_today"]), (2, 1))
 
     def test_half_hour_zone_day_edges_agree(self):
         """Both ends of a Kolkata day fall inside a UTC rollup bucket."""
