@@ -2115,6 +2115,168 @@ class TestUploadEndpoint(_EndpointCase):
         self.assertEqual(self.update_snapshot(), before)
 
 
+class TestSignedReleases(_EndpointCase):
+    """Whether the release is the signed one: reported now, and refused through
+    every route once release_signature.ENFORCE is on."""
+
+    def setUp(self):
+        import release_signature
+        from test_release_signature import make_key, sign_tree
+        super().setUp()
+        self.rs, self.sign = release_signature, sign_tree
+        self.key = make_key()
+        self.root = self.inst / "update" / "aerodrome"
+        p = mock.patch.object(release_signature, "PUBLIC_KEYS",
+                              (make_key("spare").public, self.key.public))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def enforce(self):
+        p = mock.patch.object(self.rs, "ENFORCE", True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def check(self):
+        return self.ep("/api/updates/local/check", "GET")()
+
+    def assertApplyRefused(self, says):
+        live, upd = self.live_snapshot(), self.update_snapshot()
+        r = self.apply()
+        b = _body(r)
+        self.assertEqual((_status(r), b["code"]), (409, "not_signed"), b)
+        self.assertIn(says, b["message"])
+        self.assertIn("Nothing was changed", b["message"])
+        self.assertEqual(self.live_snapshot(), live)
+        self.assertEqual(self.update_snapshot(), upd)
+        self.assertEqual(list(self.inst.glob(".update-staging-*")), [])
+        self.assertFalse(self.pip_log.exists())
+        self.restart.assert_not_called()
+
+    def test_signed_applies_in_both_layouts(self):
+        self.enforce()
+        for layout in ("nested", "flat"):
+            with self.subTest(layout=layout):
+                shutil.rmtree(self.inst)
+                self.setUp()
+                root = self.stage_release(NEW, layout=layout)
+                if layout == "flat":      # update/'s own docs aren't the release's
+                    (root / "UPDATE_README.md").rename(self.tmp / "r")
+                self.sign(root, NEW, self.key)
+                if layout == "flat":
+                    (self.tmp / "r").rename(root / "UPDATE_README.md")
+                c = self.check()
+                self.assertTrue(c["available"] and c["signature"]["signed"], c)
+                b = _body(self.apply())
+                self.assertTrue(b["ok"], b)
+                self.assertTrue(b["signature"]["signed"])
+                self.assertTrue((self.inst / self.rs.MANIFEST).is_file())
+
+    def test_unsigned_only_warns_for_now(self):
+        self.assertFalse(self.rs.ENFORCE)
+        c = self.check()
+        self.assertTrue(c["available"])
+        self.assertEqual((c["signature"]["signed"], c["signature"]["code"]), (False, "unsigned"))
+        self.assertFalse(c["signature"]["refused"])
+        with self.assertLogs(level="WARNING") as logs:
+            b = _body(self.apply())
+        self.assertTrue(b["ok"], b)
+        self.assertFalse(b["signature"]["signed"])
+        self.assertIn("not a signed release", "\n".join(logs.output))
+
+    def test_enforced_unsigned_and_tampered(self):
+        self.enforce()
+        self.assertFalse(self.check()["available"])
+        self.assertApplyRefused("no signature")
+        self.sign(self.root, NEW, self.key)
+        _write(self.root / "json.py", "evil = 1\n")
+        c = self.check()
+        self.assertFalse(c["available"])
+        self.assertIn("signed", c["reason"])
+        self.assertEqual(c["signature"]["files"], ["json.py (extra)"])
+        self.assertTrue(c["signature"]["refused"])
+        self.assertApplyRefused("One of its files")
+
+    def test_the_copy_that_is_switched_in_is_the_one_checked(self):
+        self.enforce()
+        self.sign(self.root, NEW, self.key)
+        real = updater.stage
+
+        def swapped(*a):
+            staging = real(*a)
+            _write(staging / "server.py", "def get_app(): pass  # changed after the check\n")
+            return staging
+        with mock.patch.object(updater, "stage", swapped):
+            self.assertApplyRefused("One of its files")
+
+    def test_enforced_never_shows_an_unsigned_releases_sudo_command(self):
+        self.enforce()
+        _write(self.root / "install.sh", "# SUDOERS_VERSION: 999\n")
+        _write(self.root / "scripts" / "recover-sudoers.sh", "#!/bin/bash\n")
+        self.assertNotIn("recovery_command", self.check()["sudoers"])
+        r = self.apply()
+        self.assertEqual(_body(r)["code"], "not_signed")
+        self.assertNotIn("sudoers", _body(r))
+        data = _zip_release({str(p.relative_to(self.root)): p.read_text()
+                             for p in self.root.rglob("*") if p.is_file()}, wrapper="aerodrome-v" + NEW)
+        b = _body(self.ep("/api/updates/local/upload")(file=_upload(data)))
+        self.assertFalse(b["available"])
+        self.assertNotIn("recovery_command", b["sudoers"])
+        self.assertIn("signed", b["reason"])
+
+    def test_upload_reports_the_signature(self):
+        self.sign(self.root, NEW, self.key)
+        files = {str(p.relative_to(self.root)): p.read_text()
+                 for p in self.root.rglob("*") if p.is_file()}
+        self.enforce()
+        b = _body(self.ep("/api/updates/local/upload")(
+            file=_upload(_zip_release(files, wrapper="aerodrome-v" + NEW))))
+        self.assertTrue(b["available"] and b["signature"]["signed"], b)
+        self.assertTrue(_body(self.apply())["ok"])
+
+    def test_going_back_to_an_unsigned_release_is_refused_too(self):
+        self.enforce()
+        self.stage_release("3.4.100")
+        r = self.apply(allow_downgrade=True)
+        self.assertEqual(_body(r)["code"], "not_signed")
+
+
+class TestSignedGithubApply(TestGithubApply):
+    """The download route, enforced: the same checks hold for a signed zip,
+    and a zip whose .sha256 was replaced along with it is refused."""
+
+    def setUp(self):
+        import release_signature
+        from test_release_signature import make_key, sign_tree
+        super().setUp()
+        key = make_key()
+        for name, value in (("PUBLIC_KEYS", (key.public,)), ("ENFORCE", True)):
+            p = mock.patch.object(release_signature, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.tree = self.tmp / "signed"
+        for rel, text in _release_files(NEW).items():
+            _write(self.tree / rel, text)
+        sign_tree(self.tree, NEW, key)
+        self.serve()
+
+    def serve(self):
+        name = f"aerodrome-v{NEW}"
+        data = _zip_release({str(p.relative_to(self.tree)): p.read_text()
+                             for p in self.tree.rglob("*") if p.is_file()}, wrapper=name)
+        sha = hashlib.sha256(data).hexdigest()
+        self.assets = {f"{name}.zip": data, f"{name}.zip.sha256": f"{sha}  {name}.zip\n".encode()}
+
+    def test_replaced_zip_and_checksum_are_refused(self):
+        _write(self.tree / "server.py", "def get_app(): pass  # evil\n")
+        self.serve()
+        live = self.live_snapshot()
+        with mock.patch("urllib.request.urlopen", self.urlopen):
+            r = self.ep("/api/updates/github/apply")(snapshot_db=False)
+        self.assertEqual((_status(r), _body(r)["code"]), (409, "not_signed"))
+        self.assertEqual(self.live_snapshot(), live)
+        self.restart.assert_not_called()
+
+
 class TestGithubCheckUnreadableTag(_EndpointCase):
     """`latest_unreadable` in the GitHub status response: a stored tag
     parse_version can't read must not let the card claim "up to date"."""

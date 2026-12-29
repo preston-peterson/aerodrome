@@ -5,7 +5,7 @@ here is developer / maintainer tooling, safe to ignore at runtime.
 
 The release tooling (`screenshots.py`, `screenshot_traffic.py`, `check_release_zip.py`,
 `check_installers.py`, `check_faa_data.py`, `check_docs.py`, `build_overview_pdf.py`,
-`tech_debt_audit.py`, `package-release.sh`, `publish-release.sh`) is in the
+`tech_debt_audit.py`, `package-release.sh`, `sign-release.sh`, `publish-release.sh`) is in the
 repository only: the release download leaves it out (`.gitattributes`).
 
 ## `screenshots.py`
@@ -73,7 +73,7 @@ differs or is only in the zip → `unzip -p ZIP '<wrapper>/<path>' > <path>`
 (plus `chmod +x` when the zip has it executable); a file only in `REF` →
 remove it (`git rm`); an exec-bit difference → `chmod ±x`. `--no-hint` drops
 those lines. `package-release.sh` runs it against a snapshot of the working
-tree before it writes the `.sha256` (with `--no-hint`: that zip is deleted on
+tree as soon as it is built (with `--no-hint`: that zip is deleted on
 failure), and again in `--verify`; `publish-release.sh` runs it against
 `--target` before publishing and against the tag on the downloaded zip
 afterwards.

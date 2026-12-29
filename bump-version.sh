@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 3.4.212
+# Version: 3.4.213
 # =============================================================================
 # bump-version.sh — Bump Aerodrome version + auto-update CHANGELOG.md
 # =============================================================================
@@ -1371,7 +1371,8 @@ echo "     (bold lead → user-voice paragraph → 'Behind the scenes:' dev para
 echo "     See any recent v2.50.x+ entry as a model."
 echo "  2. Package: bash scripts/package-release.sh"
 echo "     (re-runs \`bump-version.sh check\` with no skips, then proves the zip == the"
-echo "      working tree's tracked files) → ../aerodrome-packages/aerodrome-v${NEW_VERSION}.zip + .sha256"
+echo "      working tree's tracked files) → ../aerodrome-packages/aerodrome-v${NEW_VERSION}.zip"
+echo "     Then sign it: bash scripts/sign-release.sh ${NEW_VERSION}   (writes the .sha256)"
 echo "  3. bash scripts/package-release.sh --verify, then stage for preview"
 echo "     (maintainer box): bash ~/git/scripts/stage-aerodrome.sh"
 echo "  4. After the box applies v${NEW_VERSION} it is FROZEN: don't re-\`set\` or repackage"

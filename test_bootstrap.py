@@ -574,6 +574,45 @@ class InstallFlow(_Sandbox):
         self.assertTrue(self.zip.exists())      # unzipped in place, never consumed
         self.assertFalse((p / ".aerodrome-firewalld-port").exists())
 
+    def test_signature_is_checked_before_anything_is_installed(self):
+        from test_release_signature import make_key, sign_tree
+        key = make_key()
+        script = self.tmp / "bootstrap-test-key.sh"
+        text = BOOTSTRAP.read_text(encoding="utf-8")
+        text, n = re.subn(r"(?ms)^PUBLIC_KEYS = \(.*?^\)$", f'PUBLIC_KEYS = ("{key.public}",)', text)
+        self.assertEqual(n, 1)
+        script.write_text(text, encoding="utf-8")
+
+        def install(name, tamper=False, sign=True):
+            tree = self.tmp / name
+            with zipfile.ZipFile(self.zip) as z:
+                z.extractall(tree)
+            w = tree / "aerodrome-v9.9.9"
+            if sign:
+                sign_tree(w, "9.9.9", key)
+            if tamper:
+                (w / "main.py").write_text("# other\n")
+            out = self.tmp / f"{name}.zip"
+            with zipfile.ZipFile(out, "w") as z:
+                for p in sorted(tree.rglob("*")):
+                    z.write(p, p.relative_to(tree))
+            return self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(out),
+                                 "--prefix", str(self.home / name), script=script)
+
+        rc, out = install("signed")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Signed release", out)
+        self.assertNotIn("isn't a signed", out)
+        self.assertLess(out.index("Signed release"), out.index("Extracted to"))
+        self.assertTrue((self.home / "signed" / "RELEASE-MANIFEST.minisig").is_file())
+        rc, out = install("tampered", tamper=True)        # warns for now, still installs
+        self.assertEqual(rc, 0, out)
+        self.assertIn("isn't a signed Aerodrome release", out)
+        self.assertIn("main.py (changed)", out)
+        rc, out = install("plain", sign=False)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("It has no signature", out)
+
     def test_firewalld_port_opened_is_recorded(self):
         rc, out = self.boot(FIREWALLD_ACTIVE=1)
         self.assertEqual(rc, 0, out)

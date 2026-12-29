@@ -159,7 +159,7 @@ Run the unit tests from the repo root:
 python3 -m unittest -v
 ```
 
-They're stdlib `unittest` files (`test_*.py`) covering migrations, search, categorisation, the collector poll loop and more, plus subprocess suites that drive the release scripts (`bump-version.sh`, `package-release.sh`, `publish-release.sh`) and the installers (`install.sh`, `scripts/bootstrap.sh`, `uninstall.sh`, `scripts/recover-sudoers.sh` — stub `sudo`, a fake root, never the real `/etc`) in throwaway copies of your working tree. Those take a minute or two; `AERODROME_SKIP_SLOW_TESTS=1 python3 -m unittest` skips them for fast iteration — run the full suite before a release.
+They're stdlib `unittest` files (`test_*.py`) covering migrations, search, categorisation, the collector poll loop and more, plus subprocess suites that drive the release scripts (`bump-version.sh`, `package-release.sh`, `sign-release.sh`, `publish-release.sh`) and the installers (`install.sh`, `scripts/bootstrap.sh`, `uninstall.sh`, `scripts/recover-sudoers.sh` — stub `sudo`, a fake root, never the real `/etc`) in throwaway copies of your working tree. Those take a minute or two; `AERODROME_SKIP_SLOW_TESTS=1 python3 -m unittest` skips them for fast iteration — run the full suite before a release.
 
 Beyond that, manual testing is the workflow:
 
@@ -247,7 +247,8 @@ The other release steps:
 
 - `bash bump-version.sh set X.Y.Z "summary" -y --type=added|changed|fixed|removed` sets an exact version instead of bumping.
 - `bash bump-version.sh check` re-runs every required gate and writes nothing.
-- `bash scripts/package-release.sh` builds `../aerodrome-packages/aerodrome-vX.Y.Z.zip` and its `.sha256` (it runs `check` first and verifies the zip it wrote).
+- `bash scripts/package-release.sh` builds `../aerodrome-packages/aerodrome-vX.Y.Z.zip` (it runs `check` first and verifies the zip it wrote). It adds `RELEASE-MANIFEST`, a list of every file's sha256.
+- `bash scripts/sign-release.sh X.Y.Z` signs that list with the maintainer's [minisign](https://jedisct1.github.io/minisign/) key and writes the zip's `.sha256`. It asks for the key's password, or takes it from the command in `AERODROME_SIGNING_PASSWORD_CMD`. If you change `release_signature.py`, copy it into `scripts/bootstrap.sh` again (a test compares them).
 - `bash scripts/publish-release.sh X.Y.Z --target <sha> --check-only` checks a release for publishing without touching the network; without `--check-only` it publishes the GitHub Release.
 
 Don't edit `VERSION` by hand — the version-string sync across 20+ files is tedious and easy to get wrong.

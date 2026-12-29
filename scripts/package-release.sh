@@ -1,11 +1,11 @@
 #!/bin/bash
-# Version: 3.4.212
+# Version: 3.4.213
 # =============================================================================
-# package-release.sh — Build the release zip + SHA256 for the current VERSION
+# package-release.sh — Build the release zip for the current VERSION
 # =============================================================================
 #
 # Usage:
-#   bash scripts/package-release.sh            build the zip + .sha256
+#   bash scripts/package-release.sh            build the zip (not signed yet)
 #   bash scripts/package-release.sh --verify   re-prove the existing zip still
 #                                              equals the working tree (builds
 #                                              nothing) — run it right before
@@ -18,9 +18,11 @@
 #   2. Expand the auto-generated CHANGELOG entry into the explanatory voice
 #      (bold lead → user voice → "Behind the scenes" → dev voice).
 #   3. bash scripts/package-release.sh             ← builds
-#   4. bash scripts/package-release.sh --verify    ← then stage for preview
+#   4. bash scripts/sign-release.sh X.Y.Z          ← the maintainer, in a
+#      terminal: signs the zip and writes its .sha256
+#   5. bash scripts/package-release.sh --verify    ← then stage for preview
 #
-# What a build does, in order — any failure leaves NO zip, .sha256 or
+# What a build does, in order — any failure leaves NO zip or
 # staging dir behind, so a retry is never blocked:
 #   - Pre-flight: refuses untracked, non-ignored files (the gates would see
 #     them — an untracked module a tracked one imports passes the import
@@ -39,14 +41,17 @@
 #     (a tracked file deleted without `git rm` is refused, whatever its
 #     position in the list), strips caches and maintainer-only files, and
 #     refuses any untracked file in the staging tree.
+#   - Adds RELEASE-MANIFEST: the version and every file's sha256, which
+#     sign-release.sh signs (release_signature.py). It isn't in git.
 #   - Zips, then proves zip == `git archive <snapshot>` (same files, bytes and
-#     exec bits; scripts/check_release_zip.py) before writing the .sha256.
+#     exec bits; scripts/check_release_zip.py), manifest included.
 #   - Extracts the zip and test-imports the PACKAGED tree (check_release_zip.py
 #     --import-check): a module main/server/collector import at load time that
 #     isn't in the zip fails the build (v3.4.147).
 #
 # --verify re-proves an existing zip against a fresh snapshot of the working
-# tree (and refuses untracked, non-ignored files, as above), so an edit made
+# tree (and refuses untracked, non-ignored files, as above) and checks its
+# signature, so an unsigned zip is never staged and an edit made
 # after packaging is caught while repackaging is still free (before the box
 # applies the build).
 #
@@ -56,6 +61,7 @@
 #   aerodrome-vX.Y.Z.zip          — the release tree, with __pycache__
 #                                    and *.pyc stripped, in a top-level
 #                                    aerodrome-vX.Y.Z/ wrapper folder.
+# and scripts/sign-release.sh then adds
 #   aerodrome-vX.Y.Z.zip.sha256   — checksum file in `sha256sum -c` format,
 #                                    so the curl-install bootstrap can
 #                                    verify the download with one call.
@@ -178,7 +184,7 @@ $(printf '%s\n' "$u" | sed 's/^/      /')
 if [ "$MODE" = "verify" ]; then
     echo "Verifying aerodrome v${VERSION} against the working tree..."
     [ -f "$RELEASE_ZIP" ] || fail "No $RELEASE_ZIP — run bash scripts/package-release.sh first"
-    [ -f "$RELEASE_SHA" ] || fail "No $RELEASE_SHA — rm the zip and re-package"
+    [ -f "$RELEASE_SHA" ] || fail "No $(basename "$RELEASE_SHA") — the zip isn't signed yet: bash scripts/sign-release.sh ${VERSION}"
     ( cd "$PACKAGES_DIR" && sha256sum -c "$(basename "$RELEASE_SHA")" >/dev/null 2>&1 ) \
         || fail "$(basename "$RELEASE_ZIP") does not match its .sha256"
     ok "sha256 verifies"
@@ -186,7 +192,7 @@ if [ "$MODE" = "verify" ]; then
     TREE="$(snapshot_tree)" \
         || fail "cannot snapshot the working tree (git add -u on a temporary index failed)"
     if python3 -I "$SCRIPT_DIR/check_release_zip.py" "$RELEASE_ZIP" "$VERSION" "$TREE" \
-            --repo "$PROJECT_DIR" --label "working tree"; then
+            --repo "$PROJECT_DIR" --label "working tree" --signed; then
         python3 -I "$SCRIPT_DIR/check_release_zip.py" --import-check "$RELEASE_ZIP" "$VERSION" \
             || fail "the packaged tree doesn't import (above) — not safe to stage"
         ok "zip still == working tree — safe to stage"
@@ -356,6 +362,16 @@ if [ -n "$UNTRACKED_IN_ZIP" ]; then
 fi
 ok "Tracked-files-only gate: every staged file is git-tracked"
 
+# --- The signed file list ---
+# RELEASE-MANIFEST: the version and every file's sha256 (release_signature.py).
+# scripts/sign-release.sh adds its signature. Written after the gate above:
+# these two are the only files in a release zip that git doesn't track.
+python3 -I "$PROJECT_DIR/release_signature.py" manifest "$RELEASE_DIR" "$VERSION" \
+        > "$PARENT_DIR/.${RELEASE_DIR_NAME}.manifest" \
+    && mv "$PARENT_DIR/.${RELEASE_DIR_NAME}.manifest" "$RELEASE_DIR/RELEASE-MANIFEST" \
+    || { rm -f "$PARENT_DIR/.${RELEASE_DIR_NAME}.manifest"; fail "could not write RELEASE-MANIFEST — nothing packaged"; }
+ok "RELEASE-MANIFEST lists every file"
+
 # --- Zip ---
 # Write the finished zip straight into the packages dir; archive the staging
 # tree by its relative name from PARENT_DIR so the zip's internal paths stay
@@ -367,7 +383,7 @@ mkdir -p "$PACKAGES_DIR"
 # Same files, same bytes, same exec bits, single wrapper, no caches, VERSION
 # inside == VERSION. Catches a tracked file a strip rule removed, an edit that
 # landed mid-package, and anything the staging copy got wrong. Runs BEFORE the
-# .sha256 exists; on failure the EXIT trap removes the zip.
+# zip is signed; on failure the EXIT trap removes the zip.
 # (--no-hint: this zip is deleted on failure, so a restore-from-zip hint would
 # point at nothing — the fix is to the tree, then a re-package.)
 python3 -I "$SCRIPT_DIR/check_release_zip.py" "$RELEASE_ZIP" "$VERSION" "$SNAP_TREE" \
@@ -382,11 +398,8 @@ python3 -I "$SCRIPT_DIR/check_release_zip.py" "$RELEASE_ZIP" "$VERSION" "$SNAP_T
 python3 -I "$SCRIPT_DIR/check_release_zip.py" --import-check "$RELEASE_ZIP" "$VERSION" \
     || fail "the packaged tree doesn't import (above) — git add the missing module (git add -N for a new file) and re-package; nothing packaged"
 
-# --- SHA256 ---
-# Generated in path-relative (bare-name) form, sitting beside the zip in the
-# packages dir, so `sha256sum -c <name>.sha256` works in that directory
-# without path massaging.
-( cd "$PACKAGES_DIR" && sha256sum "${RELEASE_DIR_NAME}.zip" > "${RELEASE_DIR_NAME}.zip.sha256" )
+# No .sha256 yet: scripts/sign-release.sh writes it once the zip is signed, so
+# an unsigned zip can't be staged or published.
 COMPLETED=1
 
 # --- Clean up staging directory ---
@@ -394,14 +407,11 @@ rm -rf "$RELEASE_DIR"
 
 # --- Report ---
 ZIP_SIZE=$(du -h "$RELEASE_ZIP" | cut -f1)
-SHA_HASH=$(awk '{print $1}' "$RELEASE_SHA")
-ok "${RELEASE_DIR_NAME}.zip (${ZIP_SIZE})"
-ok "${RELEASE_DIR_NAME}.zip.sha256 (sha256: ${SHA_HASH:0:16}...)"
-echo ""
-echo "Both artifacts ready for GitHub Release upload at:"
+ok "${RELEASE_DIR_NAME}.zip (${ZIP_SIZE}), not signed yet"
 echo "  $RELEASE_ZIP"
-echo "  $RELEASE_SHA"
 echo ""
-echo "Next: bash scripts/package-release.sh --verify, then stage."
+echo "Next (it asks for the signing key's password):"
+echo "  bash scripts/sign-release.sh ${VERSION}"
+echo "then: bash scripts/package-release.sh --verify, then stage."
 echo "After the box applies v${VERSION}, don't repackage it."
 echo ""

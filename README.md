@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.212 -->
+<!-- Version: 3.4.213 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -169,6 +169,7 @@ aerodrome/
 ├── main.py                       entrypoint — wires up collector + web + notifier
 ├── updater.py                    update guard: staged apply, swap, automatic rollback (stdlib only)
 ├── auto_update.py                automatic updates: when a scheduled run is due, what the last one did
+├── release_signature.py          is this the release that was signed? (checks only, stdlib only)
 ├── atomic_io.py                  crash-safe small-file writes (temp + fsync + rename)
 ├── config_io.py                  all-or-nothing config.yaml writes, last-good, startup recovery
 ├── restore_io.py                 full-backup restore: checked and staged, switched in at startup, rolled back if it won't load
@@ -210,7 +211,8 @@ aerodrome/
 │   ├── bootstrap.sh              curl-installable one-line setup (see Install)
 │   ├── aerodrome-helper          root-owned system helper (install.sh installs it to /usr/local/libexec/aerodrome/)
 │   ├── recover-sudoers.sh        permissions refresh: hands off to install.sh --privileges-only
-│   ├── package-release.sh        produces release zip + .sha256 (self-verified; --verify)
+│   ├── package-release.sh        produces the release zip (self-verified; --verify)
+│   ├── sign-release.sh           signs that zip with the maintainer's key and writes its .sha256
 │   ├── publish-release.sh        publishes + verifies a GitHub Release (--check-only pre-push)
 │   ├── check_release_zip.py      proves zip == git archive of a commit/tree; maintainer-path denylist
 │   ├── check_installers.py       installer-consistency release gate
@@ -276,6 +278,7 @@ aerodrome/
 ├── test_poll_robustness.py       unit tests — collector poll resilience to bad records
 ├── test_preflight.py             unit tests — startup config validation
 ├── test_privhelper.py            unit tests — the one sudo caller: argv, errors told apart in any language
+├── test_release_signature.py     unit tests — release signatures: Ed25519, altered trees, the copy in bootstrap.sh
 ├── test_request_limits_offload.py unit tests — request-size caps, the upload gate, handlers off the event loop
 ├── test_route_resolver.py        unit tests — route enrichment + current-leg inference
 ├── test_schema_migrations.py     unit tests — migration framework

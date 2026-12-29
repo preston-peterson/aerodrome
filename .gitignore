@@ -52,6 +52,12 @@ scripts/doc8643.csv
 # inside. Nothing in there should be committed.
 logs/
 
+# --- Release signature ---
+# scripts/package-release.sh and sign-release.sh put these in the release zip;
+# an in-app update leaves them in the install, which may be a git checkout.
+/RELEASE-MANIFEST
+/RELEASE-MANIFEST.minisig
+
 # --- Live config ---
 # config.yaml is the user's live, customized configuration. The shipped
 # template is config.yaml.example; the live config is generated from it on

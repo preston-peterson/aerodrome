@@ -1,4 +1,4 @@
-<!-- Version: 3.4.212 -->
+<!-- Version: 3.4.213 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -90,6 +90,8 @@ body { font-family:var(--font); background:var(--bg0); color:var(--t1); min-heig
 .info-value { color:var(--t1); font-family:var(--mono); font-size:13px; }
 .info-value.highlight { color:var(--green-text); font-weight:600; }
 .info-value.muted { color:var(--t3); }
+.info-value.signed { color:var(--green-text); }
+.info-value.unsigned { color:var(--amber-text); }
 .info-value.auto-last { font-family:inherit; }
 .info-value.auto-last.warn { color:var(--amber-text); }
 
@@ -423,6 +425,8 @@ body { font-family:var(--font); background:var(--bg0); color:var(--t1); min-heig
                 <div class="info-value" id="currentVer">—</div>
                 <div class="info-label">Staged version</div>
                 <div class="info-value" id="stagedVer">—</div>
+                <div class="info-label" id="stagedSigLabel" hidden>Signature</div>
+                <div class="info-value" id="stagedSig" hidden></div>
             </div>
 
             <div class="actions" id="localActions"></div>
@@ -859,7 +863,7 @@ async function ackUpdateResult(){
 function renderApplyRefusal(j, render){
     render = render || renderStatus;
     const msg = (j && (j.message || j.error)) || 'unknown error';
-    if (j && j.code === 'restart_failed') {
+    if (j && (j.code === 'restart_failed' || j.code === 'not_signed')) {
         render(`<strong>${_esc(msg)}</strong>` + _detailsBlock(j.detail, 'Details'), 'err');
         return;
     }
@@ -905,9 +909,32 @@ function setBadge(text, cls){
     b.className = 'badge ' + cls;
 }
 
-function renderStatus(html, cls){
+// `above`: a box of its own over the message.
+function renderStatus(html, cls, above = ''){
     document.getElementById('localStatus').innerHTML =
-        `<div class="status-msg ${cls}">${html}</div>`;
+        above + `<div class="status-msg ${cls}">${html}</div>`;
+}
+
+// Is the staged release the one the maintainer signed? (j.signature; a server
+// from before 3.4.213 doesn't send it.) Fills the card's Signature line.
+function renderSignatureLine(j){
+    const sig = j.update_version ? j.signature : null;
+    const el = document.getElementById('stagedSig');
+    el.hidden = document.getElementById('stagedSigLabel').hidden = !sig;
+    el.textContent = !sig ? '' : sig.signed ? '✓ Signed' : 'Not signed';
+    el.className = 'info-value ' + (sig && sig.signed ? 'signed' : 'unsigned');
+}
+
+// Why it isn't signed, naming the first few files that differ.
+function _signatureReason(sig){
+    const files = Array.isArray(sig.files) ? sig.files : [];
+    const msg = _esc(sig.message || '');
+    if (!files.length) return msg;
+    const shown = files.slice(0, 5).map(f => {
+        const m = /^(.*) \((changed|missing|extra)\)$/.exec(f);
+        return m ? `<code>${_esc(m[1])}</code> (${m[2]})` : `<code>${_esc(f)}</code>`;
+    });
+    return msg.replace(/\.$/, '') + ': ' + shown.join(', ') + (files.length > 5 ? ', and more.' : '.');
 }
 
 // Cache for staged-update release notes (used by the release-notes modal
@@ -939,6 +966,7 @@ async function checkLocal(){
         stagedEl.onclick = null;
         stagedEl.removeAttribute('title');
 
+        renderSignatureLine(j);
         document.getElementById('localDetails').style.display = 'block';
 
         // v2.40.1: cache sudoers-check info on the global for applyLocal() to
@@ -970,6 +998,18 @@ async function checkLocal(){
                 setBadge('refresh needed', 'warn');
             }
 
+            // Not signed: a warning, and it can still be applied. (Once the
+            // server refuses them, `available` is false: see below.)
+            let signatureBanner = '';
+            if (j.signature && !j.signature.signed) {
+                signatureBanner =
+                    `<div class="status-msg warn" id="signatureBanner" style="margin-bottom:8px">` +
+                    `⚠ <strong>This isn't a signed Aerodrome release.</strong> ` +
+                    `${_signatureReason(j.signature)} ` +
+                    `Only apply it if you built it yourself or trust where it came from.</div>`;
+                if (!sudoersBanner) setBadge('not signed', 'soon');
+            }
+
             // v3.4.147: an apply would fail on folders it can't replace.
             let preflightBanner = '';
             const pf = j.preflight || null;
@@ -988,7 +1028,7 @@ async function checkLocal(){
                 `is staged and ready to apply. ` +
                 `<a href="#" onclick="showUpdateChangelog('${v}'); return false;" class="release-link">See what's new</a>. ` +
                 `Your config, database, and logs will be preserved.`,
-                'ready'
+                'ready', signatureBanner
             );
             stagedEl.classList.add('highlight', 'clickable-version');
             stagedEl.title = `Click to view release notes for ${v}`;
@@ -1048,12 +1088,20 @@ async function checkLocal(){
                 setBadge(j.staged === 'none' ? 'nothing staged' : 'up to date', '');
             }
             // Show whatever reason the server gave for no-update
-            const cls = (j.status === 'older') ? 'warn' : 'info';
-            renderStatus(driftBanner + (j.reason || 'No update available.'), cls);
+            const refused = j.signature && j.signature.refused && j.status === 'newer';
+            if (refused) {
+                setBadge('not signed', 'soon');
+                renderStatus(driftBanner +
+                    `<strong>This isn't a signed Aerodrome release, so it can't be installed.</strong> ` +
+                    `${_signatureReason(j.signature)} Download the release again from GitHub.`, 'err');
+            } else {
+                const cls = (j.status === 'older') ? 'warn' : 'info';
+                renderStatus(driftBanner + (j.reason || 'No update available.'), cls);
+            }
             document.getElementById('localActions').innerHTML = `
                 <button class="btn" onclick="checkLocal()">Check again</button>
             `;
-            document.getElementById('localInstructions').style.display = 'block';
+            document.getElementById('localInstructions').style.display = refused ? 'none' : 'block';
         }
     } catch (e) {
         setBadge('error', '');

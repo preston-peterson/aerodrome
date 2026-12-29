@@ -2,7 +2,7 @@
 """check_release_zip.py — prove a release zip IS `git archive <ref>` in the
 canonical single-wrapper layout; and hold the ONE maintainer-path denylist.
 
-Usage: check_release_zip.py ZIP X.Y.Z REF [--repo DIR] [--label TEXT] [--no-hint]
+Usage: check_release_zip.py ZIP X.Y.Z REF [--repo DIR] [--label TEXT] [--no-hint] [--signed]
        check_release_zip.py --deny-paths [X.Y.Z]   < newline-separated paths
        check_release_zip.py --import-check ZIP X.Y.Z
 
@@ -24,7 +24,13 @@ Checks (all of them, every run — never stops at the first finding):
   version    aerodrome-vX.Y.Z/VERSION (whitespace-stripped) == X.Y.Z
   content    the set of files == `git archive REF`'s regular files; each
              file's bytes identical; executable bit identical. Exact — no
-             strip-list exceptions.
+             strip-list exceptions. The two files packaging adds,
+             RELEASE-MANIFEST and RELEASE-MANIFEST.minisig, are checked on
+             their own instead:
+  manifest   when present, it lists exactly the zip's other files and their
+             sha256, under this version
+  signature  with --signed, both files must be there and the signature must
+             verify with a key in DIR/release_signature.py
 Reads the zip and the archive in memory — nothing is extracted to disk.
 
 --import-check extracts ZIP to a temporary directory and test-imports the
@@ -48,7 +54,10 @@ package-release.sh runs it on the snapshot tree BEFORE zipping (while
 repackaging is free); publish-release.sh on the --target tree and on the
 downloaded zip.
 """
+import hashlib
+import importlib.util
 import io
+import os
 import re
 import shlex
 import stat
@@ -60,7 +69,7 @@ import zlib
 
 MAX_LINES = 25
 MAX_HINT_PATHS = 6
-USAGE = ("usage: check_release_zip.py ZIP X.Y.Z REF [--repo DIR] [--label TEXT] [--no-hint]\n"
+USAGE = ("usage: check_release_zip.py ZIP X.Y.Z REF [--repo DIR] [--label TEXT] [--no-hint] [--signed]\n"
          "       check_release_zip.py --deny-paths [X.Y.Z]   < paths\n"
          "       check_release_zip.py --import-check ZIP X.Y.Z")
 
@@ -200,7 +209,6 @@ print("probe-ok")
 
 def import_check_main(args):
     """--import-check ZIP X.Y.Z: test-import the packaged tree."""
-    import os
     import subprocess as _sp
     import tempfile
     if len(args) != 2 or not re.fullmatch(r"\d+\.\d+\.\d+", args[1]):
@@ -246,6 +254,45 @@ def import_check_main(args):
     return 0
 
 
+def _signature_module(repo):
+    """release_signature.py from the checkout (python -I: no script dir on the path)."""
+    spec = importlib.util.spec_from_file_location(
+        "release_signature", os.path.join(repo, "release_signature.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def signature_problems(manifest, signature, files, ver, repo, signed):
+    """What's wrong with a zip's RELEASE-MANIFEST and its signature: a list of
+    "kind: message". `files` is {path: sha256} of everything else in the zip."""
+    if manifest is None and signature is None and not signed:
+        return []            # built before releases were signed
+    if manifest is None:
+        return ["manifest: RELEASE-MANIFEST is missing"]
+    rs = _signature_module(repo)
+    out = []
+    if signature is None:
+        if signed:
+            out.append(f"signature: not signed — run bash scripts/sign-release.sh {ver}")
+    else:
+        try:
+            rs.verify_minisign(manifest, signature.decode("utf-8", "replace"), rs.PUBLIC_KEYS)
+        except rs.SignatureError as e:
+            out.append(f"signature: {e}")
+    try:
+        listed_ver, listed = rs.parse_manifest(manifest)
+    except rs.SignatureError as e:
+        return out + [f"manifest: {e}"]
+    if listed_ver != ver:
+        out.append(f"manifest: it says {listed_ver}, expected {ver}")
+    for p in sorted(set(listed) | set(files)):
+        if listed.get(p) != files.get(p):
+            why = "not listed" if p not in listed else "not in the zip" if p not in files else "sha256 differs"
+            out.append(f"manifest: {p}: {why}")
+    return out
+
+
 def _pop_opt(args, name):
     if name not in args:
         return None
@@ -284,6 +331,7 @@ def main(argv):
         print(f"  ✗ {e}\n{USAGE}", file=sys.stderr)
         return 2
     hint = not _pop_flag(args, "--no-hint")
+    signed = _pop_flag(args, "--signed")
     if len(args) != 3:
         print(USAGE, file=sys.stderr)
         return 2
@@ -359,6 +407,15 @@ def main(argv):
         root = wrapper if wrapper in got else (next(iter(got)) if len(got) == 1 else wrapper)
         got = got.get(root, {})
 
+    # --- the two files packaging adds (never in git) ---
+    manifest = got.pop("RELEASE-MANIFEST", (None,))[0]
+    signature = got.pop("RELEASE-MANIFEST.minisig", (None,))[0]
+    for line in signature_problems(
+            manifest, signature,
+            {p: hashlib.sha256(data).hexdigest() for p, (data, _x) in got.items()},
+            ver, repo, signed):
+        problems.append(line)
+
     # --- internal VERSION ---
     v = got.get("VERSION")
     if v is None:
@@ -411,6 +468,8 @@ def main(argv):
         return 1
     print(f"  ✓ zip == git archive {name} ({len(got)} files, bytes + exec bits); "
           f"single wrapper {wrapper}/; no caches; VERSION == {ver}")
+    if signature is not None:
+        print("  ✓ signed: the signature verifies and lists every file")
     return 0
 
 

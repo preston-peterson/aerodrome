@@ -28,7 +28,8 @@
 # whose `git archive` equals the zip — normally the release commit.
 #
 # Pre-flight (publish and --check-only), all local, before any network call:
-#   - the local zip verifies against its .sha256
+#   - the local zip verifies against its .sha256, and it is signed
+#     (scripts/sign-release.sh) with a key in release_signature.py
 #   - zip == `git archive <target>`: same files, bytes and exec bits, single
 #     aerodrome-vX.Y.Z/ wrapper, VERSION inside (scripts/check_release_zip.py)
 #   - no maintainer-only / local path is committed in <target>'s tree (the
@@ -52,7 +53,8 @@
 #
 # After publishing (and in --verify-only) it runs the full verification loop:
 # field exactness and both assets; the tag resolves to <target> (publish mode);
-# a real download + sha256 check; the downloaded .sha256 is the local one
+# a real download + sha256 check; its signature (releases that are signed, see
+# SIGNED_SINCE); the downloaded .sha256 is the local one
 # (publish mode — the bytes the box applied); the downloaded zip == `git
 # archive` of the tag (releases >= 3.4.60, the verified zip==tag history;
 # older ones print a note); a zip-content scan for maintainer-only files; and
@@ -70,6 +72,9 @@ SCRIPT_FILE="$(readlink -f "$0" 2>/dev/null || echo "$0")"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_FILE")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 PACKAGES_DIR="$(cd "$PROJECT_DIR/.." && pwd)/aerodrome-packages"
+
+# The first signed release: --verify-only doesn't ask older ones for a signature.
+SIGNED_SINCE="3.4.213"
 
 GREEN='\033[32m\033[1m'; RED='\033[31m\033[1m'; RESET='\033[0m'
 ok()   { echo -e "  ${GREEN}✓${RESET} $1"; }
@@ -126,8 +131,8 @@ if [ "$VERIFY_ONLY" -eq 0 ]; then
 
     # 1. The zip IS `git archive <target>`.
     python3 -I "$SCRIPT_DIR/check_release_zip.py" "$ZIP" "$VER" "$FULL_TARGET" \
-            --repo "$PROJECT_DIR" --label "commit ${FULL_TARGET:0:7}" \
-        || fail "Zip is not git archive ${FULL_TARGET:0:7} (above). If the box has NOT applied v$VER: rm the zip + .sha256, re-package, re-stage. If it HAS (the usual case here): make the commit match the zip — restore or revert the listed files (the lines above say how), amend, re-run --check-only — or use up a patch version for a change that must ship. Never repackage an applied version."
+            --repo "$PROJECT_DIR" --label "commit ${FULL_TARGET:0:7}" --signed \
+        || fail "Zip is not git archive ${FULL_TARGET:0:7}, or isn't signed (above). If the box has NOT applied v$VER: rm the zip + .sha256, re-package, re-stage. If it HAS (the usual case here): make the commit match the zip — restore or revert the listed files (the lines above say how), amend, re-run --check-only — or use up a patch version for a change that must ship. Never repackage an applied version."
 
     # 2. No maintainer-only / local file is committed (fail closed). Step 1
     #    proved zip == this tree, so a hit is IN the zip — normally caught by
@@ -237,8 +242,10 @@ fi
 if [ "$(printf '%s\n%s\n' 3.4.60 "$VER" | sort -V | tail -n1)" = "$VER" ]; then   # VER >= 3.4.60
     git -C "$PROJECT_DIR" cat-file -e "${TAG_SHA}^{commit}" 2>/dev/null \
         || fail "tag commit ${TAG_SHA:0:7} not in the local repo — git fetch origin --tags, then re-run"
+    SIGNED=()
+    [ "$(printf '%s\n%s\n' "$SIGNED_SINCE" "$VER" | sort -V | tail -n1)" != "$VER" ] || SIGNED=(--signed)
     python3 -I "$SCRIPT_DIR/check_release_zip.py" "$TMPD/dl/aerodrome-${TAG}.zip" "$VER" "$TAG_SHA" \
-            --repo "$PROJECT_DIR" --label "tag ${TAG}" \
+            --repo "$PROJECT_DIR" --label "tag ${TAG}" ${SIGNED[@]+"${SIGNED[@]}"} \
         || fail "The published zip is not git archive ${TAG} (above) — pull the release deliberately, fix, re-publish"
 else
     echo "  · content check skipped: v$VER predates the verified zip==tag history (v3.4.60+)"

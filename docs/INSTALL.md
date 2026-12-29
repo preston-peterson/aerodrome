@@ -181,7 +181,9 @@ That's it. The bootstrap walks through these steps:
    it, when the limit resets.
 5. **Download + verify** — pulls `aerodrome-vX.Y.Z.zip` and the matching
    `.sha256` file from the GitHub Releases page, verifies the checksum,
-   and refuses to proceed if it doesn't match.
+   and refuses to proceed if it doesn't match. It then checks the
+   release's signature (see *Signed releases*) and tells you when a
+   release isn't signed.
 6. **Mode + initial configuration** — first asks **Real receiver or
    demo mode?** (interactive menu — pick [1] for a real receiver, [2]
    to install a synthetic feeder alongside Aerodrome for testing). Then
@@ -733,7 +735,8 @@ No SSH, no downloads, no terminal.
    - Fetches `aerodrome-vX.Y.Z.zip` and `.sha256` from the GitHub
      Releases page for that tag.
    - Verifies the SHA256 checksum (refuses to proceed if it doesn't
-     match).
+     match), and checks the release's signature (see *Signed releases*
+     below).
    - Stages the zip into the update directory and runs the same apply
      flow as a local-zip upload (Option 2 below): unpacks and test-loads
      the new version to the side, switches it in, restarts the service,
@@ -853,6 +856,32 @@ Single-line version for terminals that mangle line continuations:
 
 ```bash
 rsync -av --exclude='aircraft_history.db' --exclude='logs' --exclude='venv' --exclude='.tracker.pid' --exclude='config.yaml' --exclude='.backups' --exclude='update' aerodrome/ user@your-server:/opt/aerodrome/
+```
+
+### Signed releases
+
+From version 3.4.213, every release is signed: it carries a list of its
+files (`RELEASE-MANIFEST`) and a signature of that list that only
+Aerodrome's maintainer can make. The checksum on GitHub shows that a
+download arrived intact; the signature shows who made it, even if someone
+else got into the GitHub account.
+
+Options 1 and 2 check it before any of the new version runs, and so does
+the one-line installer. If a file was changed, added or removed, or there
+is no signature, the release counts as not signed. For now that is a
+warning (on the Updates page, or in the log for an automatic update) and
+the release still installs; a later version will refuse releases that
+aren't signed.
+
+Files you copy into place yourself (Option 3) and git clones aren't
+checked: running `./install.sh` or `git pull` works as before. Versions
+before 3.4.213 aren't signed.
+
+To check a release yourself, unpack it and use the checker from your own
+install:
+
+```
+python3 /opt/aerodrome/release_signature.py verify path/to/aerodrome-vX.Y.Z
 ```
 
 ### What an in-app update does when something is wrong
@@ -2068,6 +2097,9 @@ The main pieces of an install folder. For how they fit together, see
   server's installer.
 - `updater.py`, `auto_update.py` — applying updates, rolling back, and
   scheduled automatic updates.
+- `release_signature.py` — checks that a release is the signed one.
+- `RELEASE-MANIFEST`, `RELEASE-MANIFEST.minisig` — the installed release's
+  file list and its signature (not in a git clone).
 - `restore_io.py`, `config_io.py` — backup restore and safe config reads and
   writes.
 - `schema_migrations.py` — the versioned database schema.

@@ -11,6 +11,7 @@
 /requirements-dev.txt export-ignore
 /scripts/package-release.sh export-ignore
 /scripts/publish-release.sh export-ignore
+/scripts/sign-release.sh export-ignore
 /scripts/check_release_zip.py export-ignore
 /scripts/check_installers.py export-ignore
 /scripts/check_docs.py export-ignore

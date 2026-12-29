@@ -1,4 +1,4 @@
-# Version: 3.4.212
+# Version: 3.4.213
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -62,6 +62,7 @@ import threading
 import updater
 import atomic_io
 import auto_update
+import release_signature
 # v3.4.182: the maps' airport layer (OurAirports data near the receiver).
 import airports as airports_data
 import airport_events
@@ -11450,6 +11451,23 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             keep |= {"UPDATE_README.md", ".gitkeep"}
         return keep
 
+    def _staged_signature(update_root: Path, update_dir: Path) -> dict:
+        """Is the release staged in update/ the one that was signed?
+        (release_signature.check_tree's answer.) Checked before anything in it
+        is run or suggested to the user: the permissions command below runs a
+        script from this folder with sudo. The release's own update/ docs are
+        copied too, so they are checked with the rest."""
+        sig = release_signature.check_tree(
+            update_root, skip=_apply_preserve(update_root, update_dir) - {"update"})
+        return {**sig, "refused": _signature_refusal(sig) is not None}
+
+    def _signature_refusal(sig: dict) -> Optional[str]:
+        """Why a staged release may not be installed, or None when it may."""
+        if sig["signed"] or not release_signature.ENFORCE:
+            return None
+        return (f"This isn't a signed Aerodrome release, so it can't be installed. "
+                f"{sig['message']}")
+
     # The live folders a release ships (so an apply may move them): what the
     # preflight checks while nothing is staged yet.
     _RELEASE_DIRS = ("static", "templates", "scripts", "tools", "docs", ".github")
@@ -11595,10 +11613,13 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         # rely on new sudoers lines will silently fail. Report the drift so
         # the frontend can block apply and show the "Sudoers update required"
         # modal with the exact command to run on the server.
-        sudoers_check = _check_sudoers_drift(update_root)
+        signature = _staged_signature(update_root, update_dir)
+        refusal = _signature_refusal(signature)
+        sudoers_check = (_check_sudoers_drift(update_root) if not refusal
+                         else {"can_verify": False, "needs_refresh": False, "reason": refusal})
 
         return {
-            "available": status == "newer" and has_main,
+            "available": status == "newer" and has_main and not refusal,
             "current_version": current_ver,
             "update_version": update_ver,
             "status": status,
@@ -11606,9 +11627,11 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             "update_root": str(update_root),
             "install_dir": str(install_dir),
             "sudoers": sudoers_check,
+            "signature": signature,
             "preflight": _update_preflight(install_dir, update_root),
             "reason": (
-                "Update ready to apply." if status == "newer" and has_main
+                refusal if refusal and status == "newer"
+                else "Update ready to apply." if status == "newer" and has_main
                 else "Staged version matches current." if status == "same"
                 else "Staged version is older than current." if status == "older"
                 else "Staged release is missing main.py." if not has_main
@@ -11818,11 +11841,14 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             if new_tuple > cur_tuple: update_status = "newer"
             elif new_tuple == cur_tuple: update_status = "same"
             else: update_status = "older"
-        sudoers_check = _check_sudoers_drift(update_dir)
+        signature = _staged_signature(update_dir, update_dir)
+        refusal = _signature_refusal(signature)
+        sudoers_check = (_check_sudoers_drift(update_dir) if not refusal
+                         else {"can_verify": False, "needs_refresh": False, "reason": refusal})
 
         return {
             "ok": True,
-            "available": update_status == "newer",
+            "available": update_status == "newer" and not refusal,
             "current_version": current_ver,
             "update_version": update_ver,
             "status": update_status,
@@ -11830,9 +11856,11 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             "update_root": str(update_dir),
             "install_dir": str(install_dir),
             "sudoers": sudoers_check,
+            "signature": signature,
             "uploaded_bytes": len(raw),
             "reason": (
-                "Upload complete. Update ready to apply." if update_status == "newer"
+                refusal if refusal and update_status == "newer"
+                else "Upload complete. Update ready to apply." if update_status == "newer"
                 else "Upload complete. Staged version matches current."
                 if update_status == "same"
                 else "Upload complete. Staged version is older than current \u2014 this would be a downgrade."
@@ -12359,6 +12387,15 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         new_version = updater.read_version(version_file) or ""
         cur_version = (install_dir / "VERSION").read_text().strip() if (install_dir / "VERSION").exists() else "unknown"
 
+        # An unsigned release is refused before its permissions command (a
+        # script in update/, run with sudo) is ever shown.
+        if release_signature.ENFORCE:
+            refusal = _signature_refusal(_staged_signature(update_root, update_dir))
+            if refusal:
+                return _refuse_update(updater.ApplyError(
+                    "not_signed", f"{refusal} Nothing was changed.", 409),
+                    cur_version, new_version)
+
         # v2.40.1: sudoers-drift pre-flight guard. Even if the frontend is
         # bypassed (direct POST, scripting, old cached tab), we refuse to
         # apply an update whose sudoers version is ahead of the live file.
@@ -12403,6 +12440,19 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                 updater.preflight_space(install_dir, update_root, preserve)
                 updater.preflight_permissions(install_dir, entries)
                 staging = updater.stage(install_dir, update_root, preserve, ts)
+                # The copy that will be switched in is the one checked, before
+                # pip or any of its code runs.
+                signature = release_signature.check_tree(staging, skip=preserve)
+                if signature["signed"]:
+                    logger.info(f"Update to {new_version}: the release's signature is valid")
+                else:
+                    detail = "\n".join(signature["files"])
+                    refusal = _signature_refusal(signature)
+                    if refusal:
+                        raise updater.ApplyError(
+                            "not_signed", f"{refusal} Nothing was changed.", 409, detail=detail)
+                    logger.warning(f"Update to {new_version}: not a signed release: "
+                                   f"{signature['message']}" + (f"\n{detail}" if detail else ""))
                 if updater.deps_changed(staging, install_dir):
                     logger.info(f"Update to {new_version}: Python requirements changed; "
                                 f"installing them")
@@ -12520,6 +12570,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             "backup_dir": f".backups/{ts}",
             "restart_ok": True,
             "restart_note": "",
+            "signature": signature,
             "pip_warning": pip_detail,
             "previous_loads": previous_loads,
             "final": final_now,

@@ -3630,6 +3630,77 @@ _CONTRAST_JS = """(sel) => {
 }"""
 
 
+class TestUpdatesSignature(BrowserCase):
+    """The Local update card says whether the staged release is signed."""
+
+    def show(self, signature, **kw):
+        self.site.api["/api/updates/local/check"] = {
+            "available": True, "status": "newer", "has_main_py": True,
+            "current_version": "1.0.0", "update_version": "1.0.1",
+            "install_dir": "/opt/aerodrome", "sudoers": {"can_verify": True, "needs_refresh": False},
+            "preflight": {"ok": True, "problems": []}, "reason": "server reason", **kw}
+        if signature is not None:
+            self.site.api["/api/updates/local/check"]["signature"] = {
+                "signed": False, "code": "unsigned", "message": "It has no signature.",
+                "files": [], "key": None, "refused": False, **signature}
+        self.page.goto(BASE + "/updates")
+        self.page.wait_for_function(
+            "document.getElementById('localBadge').textContent !== 'checking…'")
+
+    def card(self):
+        return self.page.evaluate("""() => ({
+            badge: document.getElementById('localBadge').textContent,
+            line: document.getElementById('stagedSig').textContent,
+            lineShown: document.getElementById('stagedSig').offsetParent !== null
+                       && document.getElementById('stagedSigLabel').offsetParent !== null,
+            boxes: [...document.querySelectorAll('#localStatus > .status-msg')]
+                     .map(b => [b.classList[1], b.innerText.trim()]),
+            apply: !!document.querySelector('#btnApply:not([disabled])')})""")
+
+    def test_signed(self):
+        self.show({"signed": True, "code": "ok", "message": "Signed release."})
+        c = self.card()
+        self.assertEqual((c["badge"], c["line"], c["lineShown"], c["apply"]),
+                         ("ready", "✓ Signed", True, True))
+        self.assertEqual([k for k, _ in c["boxes"]], ["ready"])
+        self.assertEqual(self.errors, [])
+
+    def test_unsigned_warns_and_can_still_be_applied(self):
+        self.show({})
+        c = self.card()
+        self.assertEqual((c["badge"], c["line"], c["lineShown"], c["apply"]),
+                         ("not signed", "Not signed", True, True))
+        self.assertEqual([k for k, _ in c["boxes"]], ["warn", "ready"])
+        self.assertIn("This isn't a signed Aerodrome release. It has no signature. Only apply",
+                      c["boxes"][0][1])
+
+    def test_changed_files_are_named_and_escaped(self):
+        self.show({"code": "files_differ", "message": "7 of its files don't match the signed list.",
+                   "files": ["<img src=x onerror=boom()>.py (extra)", "server.py (changed)",
+                             "a (b).py (missing)", "d.py (extra)", "e.py (extra)", "f.py (extra)",
+                             "g.py (extra)"]})
+        text = self.card()["boxes"][0][1]
+        self.assertIn("signed list: <img src=x onerror=boom()>.py (extra), server.py (changed), "
+                      "a (b).py (missing), d.py (extra), e.py (extra), and more. Only apply", text)
+        self.assertEqual(self.page.locator("#localStatus img").count(), 0)
+        self.assertEqual(self.errors, [])
+
+    def test_refused_offers_no_apply(self):
+        self.show({"refused": True}, available=False)
+        c = self.card()
+        self.assertEqual((c["badge"], c["line"], c["apply"]), ("not signed", "Not signed", False))
+        self.assertEqual([k for k, _ in c["boxes"]], ["err"])
+        self.assertIn("so it can't be installed. It has no signature. Download", c["boxes"][0][1])
+        self.assertFalse(self.page.locator("#localInstructions").is_visible())
+
+    def test_nothing_to_say(self):
+        for signature, kw in ((None, {}),                    # an older server
+                              (None, {"available": False, "update_version": None, "staged": "none"})):
+            self.show(signature, **kw)
+            self.assertFalse(self.card()["lineShown"])
+            self.assertNotIn("signed", " ".join(t for _, t in self.card()["boxes"]))
+
+
 class TestTextContrast(BrowserCase):
     """WCAG AA (4.5:1) for themed text, measured in the browser from live
     computed styles: each element's `color` against the first opaque

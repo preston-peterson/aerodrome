@@ -19,6 +19,23 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.213] — 2026-12-29
+
+**Releases are now signed, and the Updates page tells you whether the one you're about to install is.** Until now an update was only checked against a checksum published next to it on GitHub. That catches a damaged download, but not one that somebody swapped along with its checksum. From this version on, every release also carries a signature that only Aerodrome's maintainer can make, covering every file in it.
+
+The check happens for an update from GitHub, an automatic update, a zip you upload, and a release you copy into the `update` folder yourself, before any of the new version runs. The Local update card has a new **Signature** line. If a release isn't signed, or a file in it was changed, added or removed since it was signed, an amber warning says so and names the files. The one-line installer checks too.
+
+**For now it's only a warning.** A release that isn't signed still installs, so nothing you do today stops working. A later version will refuse them. The first update that gets checked is the one after this, because the version you're updating from doesn't know about signatures yet. Releases before 3.4.213 aren't signed, and a git clone isn't checked at all.
+
+### Behind the scenes
+
+- The signature covers a list of files, not the zip: `RELEASE-MANIFEST` holds the version and the sha256 of every file, and `RELEASE-MANIFEST.minisig` is its [minisign](https://jedisct1.github.io/minisign/) signature. It still holds after the zip is unpacked, however the files got there, and a release is still one zip and its `.sha256`.
+- `release_signature.py` checks it with nothing but Python's standard library, so there is no new package to install. It is tested against the published Ed25519 test vectors and against minisign itself. `scripts/bootstrap.sh` carries an identical copy.
+- An update checks the copy it is about to switch in, before installing packages or loading any of its code.
+- To check a release by hand: `python3 release_signature.py verify <folder>`. docs/INSTALL.md has a section on signed releases.
+- `/api/updates/local/check`, an upload's reply and a successful apply have a new `signature` block. API.md has the fields.
+- `scripts/package-release.sh` writes the list, and the new `scripts/sign-release.sh` signs it and writes the `.sha256`. An unsigned zip has none, so it can't be published.
+
 ## [3.4.212] — 2026-12-27
 
 **Search now finds planes that squawked an emergency.** Type `7700` (general emergency), `7600` (radio failure) or `7500` (hijack) to see the planes that sent that code, or `emergency` for all three. Several codes together find any of them, and `squawk 7700` means the same as `7700`. Add other words as usual: `emergency C172` finds Cessna 172s that have squawked one. With a date, the emergency itself has to fall in it, so `7700 today` leaves out a plane you saw today that squawked last week. These are the same emergencies the Emergencies tab lists; that tab still says when each one was and how it ended.
