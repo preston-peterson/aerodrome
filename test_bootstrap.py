@@ -350,7 +350,8 @@ class Refusals(_Sandbox):
         permissive.write_text("0\n")
         prefix = self.home / "aerodrome"
         rc, out = self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(self.zip),
-                                "--prefix", str(prefix), AERODROME_SELINUX_ENFORCE=permissive)
+                                "--allow-unsigned", "--prefix", str(prefix),
+                                AERODROME_SELINUX_ENFORCE=permissive)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("SELinux", out)
         self.assertTrue((prefix / "VERSION").is_file())
@@ -443,7 +444,7 @@ class Refusals(_Sandbox):
     def test_piped_with_yes_and_receiver_completes(self):
         prefix = self.home / "aerodrome"
         rc, out = self.piped("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(self.zip),
-                             "--prefix", str(prefix))
+                             "--allow-unsigned", "--prefix", str(prefix))
         self.assertEqual(rc, 0, out)
         self.assertIn("Bootstrap complete!", out)
         self.assertIn('ip: "192.0.2.10"', (prefix / "config.yaml").read_text())
@@ -558,7 +559,7 @@ class InstallFlow(_Sandbox):
 
     def boot(self, prefix=None, **kw):
         return self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(self.zip),
-                             "--prefix", str(prefix or self.home / "aerodrome"), **kw)
+                             "--allow-unsigned", "--prefix", str(prefix or self.home / "aerodrome"), **kw)
 
     def test_happy_path_from_zip(self):
         rc, out = self.boot()               # ip stub exits 2; no hostname: R3
@@ -583,7 +584,7 @@ class InstallFlow(_Sandbox):
         self.assertEqual(n, 1)
         script.write_text(text, encoding="utf-8")
 
-        def install(name, tamper=False, sign=True):
+        def install(name, *flags, tamper=False, sign=True):
             tree = self.tmp / name
             with zipfile.ZipFile(self.zip) as z:
                 z.extractall(tree)
@@ -597,7 +598,17 @@ class InstallFlow(_Sandbox):
                 for p in sorted(tree.rglob("*")):
                     z.write(p, p.relative_to(tree))
             return self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(out),
-                                 "--prefix", str(self.home / name), script=script)
+                                 "--prefix", str(self.home / name), *flags, script=script)
+
+        def refused(rc, out, name, why):
+            self.assertEqual(rc, 1, out)
+            self.assertIn("isn't a signed Aerodrome release, so it can't be installed", out)
+            self.assertIn(why, out)
+            self.assertIn("add --allow-unsigned", out)
+            self.assertFalse((self.home / name).exists())       # not even the folder
+            self.assertNotIn("Install incomplete", out)
+            self.assertNotIn("stub install.sh ran", out)
+            self.assertEqual(self.bootstrap_temps(), [])
 
         rc, out = install("signed")
         self.assertEqual(rc, 0, out)
@@ -605,13 +616,25 @@ class InstallFlow(_Sandbox):
         self.assertNotIn("isn't a signed", out)
         self.assertLess(out.index("Signed release"), out.index("Extracted to"))
         self.assertTrue((self.home / "signed" / "RELEASE-MANIFEST.minisig").is_file())
-        rc, out = install("tampered", tamper=True)        # warns for now, still installs
-        self.assertEqual(rc, 0, out)
-        self.assertIn("isn't a signed Aerodrome release", out)
-        self.assertIn("main.py (changed)", out)
-        rc, out = install("plain", sign=False)
-        self.assertEqual(rc, 0, out)
+        refused(*install("tampered", tamper=True), "tampered", "main.py (changed)")
+        refused(*install("plain", sign=False), "plain", "It has no signature")
+        for name, kw, why in (("changed-ok", {"tamper": True}, "main.py (changed)"),
+                              ("plain-ok", {"sign": False}, "It has no signature")):
+            with self.subTest(name=name):
+                rc, out = install(name, "--allow-unsigned", **kw)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("Installing it anyway (--allow-unsigned)", out)
+                self.assertIn(why, out)
+                self.assertTrue((self.home / name / "main.py").is_file())
+
+    def test_an_unsigned_download_creates_no_folder_outside_home(self):
+        d = self.tmp / "srv" / "aerodrome"
+        rc, out = self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(self.zip),
+                                "--prefix", str(d))
+        self.assertEqual(rc, 1, out)
         self.assertIn("It has no signature", out)
+        self.assertEqual(self.sudo_log.read_text(), "", out)
+        self.assertFalse(d.parent.exists())
 
     def test_firewalld_port_opened_is_recorded(self):
         rc, out = self.boot(FIREWALLD_ACTIVE=1)
@@ -681,13 +704,15 @@ class InstallFlow(_Sandbox):
             dst.writestr("aerodrome-v9.9.9/uninstall.sh", "#!/bin/bash\n")
         prefix = self.home / "aerodrome"
         rc, out = self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(bad),
-                                "--prefix", str(prefix), AERODROME_BOOTSTRAP_UNIT=unit)
+                                "--allow-unsigned", "--prefix", str(prefix),
+                                AERODROME_BOOTSTRAP_UNIT=unit)
         self.assertNotEqual(rc, 0, out)
         self.assertIn(f"bash {prefix}/uninstall.sh --keep", out)
         self.assertLess(out.index("uninstall.sh --keep"), out.index(f"rm -rf {prefix}"))
         shutil.rmtree(prefix)                              # the user deletes only the folder
         rc, out = self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(bad),
-                                "--prefix", str(prefix), AERODROME_BOOTSTRAP_UNIT=unit)
+                                "--allow-unsigned", "--prefix", str(prefix),
+                                AERODROME_BOOTSTRAP_UNIT=unit)
         self.assertEqual(rc, 1, out)
         self.assertIn("no longer exists", out)
         self.assertIn("sudo systemctl disable --now aerodrome", out)
@@ -717,7 +742,7 @@ class InstallFlow(_Sandbox):
                     body = b"#!/bin/bash\necho stub install failed >&2\nexit 7\n"
                 dst.writestr(info, body)
         rc, out = self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(bad),
-                                "--prefix", str(d))
+                                "--allow-unsigned", "--prefix", str(d))
         self.assertNotEqual(rc, 0, out)
         self.assertIn("existed before this run", out)
         self.assertNotIn("rm -rf", out)
@@ -740,7 +765,7 @@ class GrouplessAccount(_Sandbox):
     def test_new_folder_outside_home_is_chowned_without_noise(self):
         d = self.tmp / "srv" / "aerodrome"
         rc, out = self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--from-zip", str(self.zip),
-                                "--prefix", str(d))
+                                "--allow-unsigned", "--prefix", str(d))
         self.assertEqual(rc, 0, out)
         self.assertNotIn("cannot find name", out)
         self.assertIn(f"sudo chown 1000:1000 {d}", self.sudo_log.read_text())
@@ -822,7 +847,7 @@ class LatestLookup(_Sandbox):
 
     def latest(self, code, headers="", body="", **kw):
         return self.run_boot("--yes", "--receiver-ip", "192.0.2.10", "--prefix", str(self.prefix),
-                             API_CODE=code, API_HEADERS=headers, API_BODY=body,
+                             "--allow-unsigned", API_CODE=code, API_HEADERS=headers, API_BODY=body,
                              FIXTURE_ZIP=self.zip, TZ="UTC", **kw)
 
     def assertStoppedClean(self, rc, out):

@@ -248,7 +248,7 @@ Other 400s (`invalid`, `unreadable`, or a notification server Aerodrome doesn't 
 | POST | `/api/updates/local/upload` | Upload a release zip (multipart form, field `file`; staged into `update/`) |
 | POST | `/api/updates/local/apply` | Apply the staged release: stage to the side, test-load, switch in, restart; rolled back automatically if it doesn't start |
 | GET | `/api/updates/github/check` | The cached GitHub release check (`?force=true` checks now). `auto`: automatic updates — `enabled`, `active` (also needs the channel on), `day`, `time`, `next_ts`, `skips_latest` (the latest release was put back or refused before, so it won't be installed automatically), `installing`, and `last` (`at`, `result`: `installed` / `rolled_back` / `refused` / `failed` / `busy` / `check_failed` / `skipped` / `current`, `from`, `to`, `reason`) |
-| POST | `/api/updates/github/apply` | Download the latest GitHub release, verify its SHA256, stage it, then apply it exactly like a local apply; `?snapshot_db=true` also copies the database first |
+| POST | `/api/updates/github/apply` | Download the latest GitHub release, verify its SHA256 and signature, stage it, then apply it exactly like a local apply; `?snapshot_db=true` also copies the database first |
 | GET | `/api/maintenance/status` | What's running and how the last update went (below) |
 | POST | `/api/maintenance/ack` | `{"kind": "update"}` — mark the last update result as seen; `{"kind": "config"}` — mark the last config recovery as seen; `{"kind": "restore"}` — mark the last restore result as seen |
 | POST | `/api/restart` | Restart the Aerodrome service (409 only while a maintenance operation holds the lock). Asked for by a just-updated version after it has answered, it confirms that update first, so the restart is never counted as a failed start |
@@ -258,7 +258,7 @@ Other 400s (`invalid`, `unreadable`, or a notification server Aerodrome doesn't 
 - `pip_warning`: the package installer's message when it failed but the new version still loaded (otherwise null).
 - `previous_loads`: when the release's Python requirements changed, whether the running version still loads with the new packages (`false` means a rollback to it, or its next restart, would fail — the venv is shared and is never rolled back); null when no packages were installed.
 - `signature`: whether it was a signed release (below).
-- `final`: `true` when the target is a release from before 3.4.147 (going back with `allow_downgrade`). Such a release can't confirm or roll back an update, so the switch is made permanent at once; the previous version is kept in `.backups/<ts>/`.
+- `final`: `true` when the switch was made permanent at once, because the target can't confirm or roll back an update. Only releases from before 3.4.147 can't, and those aren't signed, so this is now always `false`.
 
 Every refusal leaves Aerodrome's own files as they were and keeps the release staged (once the release's packages were installed, the venv may already have changed: the message then says so). The refusals with a `code` below return `{ok: false, code, error, message, detail, from_version, to_version}` (`detail`: the installer's and test-load's output, or the restart command's message) and are recorded for `/api/maintenance/status`; the two busy 409s return `busy` instead of `detail` and aren't recorded:
 
@@ -267,6 +267,7 @@ Every refusal leaves Aerodrome's own files as they were and keeps the release st
 | 409 | `update_in_progress` | Another maintenance operation is running (`busy` says which) |
 | 409 | `update_pending` | The previous update is still being confirmed — try again in a minute (or, when it stopped part-way through switching files, it is put back at the next start) |
 | 409 | `downgrade_refused`, `same_version` | See above |
+| 409 | `not_signed` | The release isn't signed, or its files don't match its signature (`detail` lists them). `allow_downgrade` doesn't change this, so a release from before 3.4.213 can't be applied |
 | 409 | `not_writable` | Folders the update must replace aren't writable by the account Aerodrome runs as; `message` has the command that fixes it |
 | 400 | `bad_version` | The staged `VERSION` isn't a release number (X.Y.Z) |
 | 500 | `stage_failed` | Copying the release to the side failed (for a reason other than disk space), or its staged copy changed while it was being checked |
@@ -281,7 +282,7 @@ Two refusals keep their older bodies, with no `code` and nothing recorded: `409 
 
 **Upload** (`POST /api/updates/local/upload`, and the GitHub download) checks the zip before anything is unpacked or the staged release is replaced: `400` (`not_a_release`) for an entry compressed with anything but deflate (or stored), or encrypted — Aerodrome releases never are, and other methods could expand without limit; `413` (`too_large`) above 200 MB unpacked; `507` (`no_space`) when it wouldn't fit with 256 MB to spare. The release staged before is kept either way.
 
-**`signature`** on `/api/updates/local/check`, an upload's reply and a successful apply says whether the staged release is the one the maintainer signed: `{signed, code, message, files, key}`, plus `refused` on the first two (`true`: it can't be installed). `code` is `ok`, `unsigned` (no signature), `bad_signature`, `unknown_key`, `bad_manifest`, `files_differ` (`files`: up to 20 of them, each with `(changed)`, `(missing)` or `(extra)`), `wrong_version` or `unreadable`; `key` is the public key that signed it. An unsigned release is reported and logged, and still installs.
+**`signature`** on `/api/updates/local/check`, an upload's reply and a successful apply says whether the staged release is the one the maintainer signed: `{signed, code, message, files, key}`, plus `refused` on the first two (`true`: it can't be installed). `code` is `ok`, `unsigned` (no signature), `bad_signature`, `unknown_key`, `bad_manifest`, `files_differ` (`files`: up to 20 of them, each with `(changed)`, `(missing)` or `(extra)`), `wrong_version` or `unreadable`; `key` is the public key that signed it. Since 3.4.214 a release that isn't signed is refused: `available` is `false`, `reason` says why, and an apply answers `not_signed`.
 
 **`preflight`** on `/api/updates/local/check` is a read-only check that an apply could write everything it has to — the install folder and the folders the staged release would replace (with nothing staged, the folders a release ships): `{ok, problems, message, fix_command}` (`problems`: paths that aren't writable; `fix_command`: a `chown` + `chmod u+w` command that makes them writable).
 

@@ -39,6 +39,7 @@ import yaml
 import collector
 import privhelper
 from schema_migrations import apply_schema_migrations
+from test_release_signature import allow_unsigned
 
 os.environ.setdefault("AERODROME_NO_UPDATE_CHECK", "1")
 
@@ -116,6 +117,7 @@ class _GateCase(unittest.TestCase):
         cls._tmp.cleanup()
 
     def setUp(self):
+        allow_unsigned(self)          # the gate comes after that check
         self.dropin = self.tmp / "fake-etc" / "aerodrome"
         self.dropin.parent.mkdir(exist_ok=True)
         self.set_live("# SUDOERS_VERSION: 4\nsvc-a ALL=(ALL) NOPASSWD: /bin/true\n")

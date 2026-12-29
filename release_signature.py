@@ -36,7 +36,7 @@ PUBLIC_KEYS = (
 )
 
 # False: an unsigned release is reported, and still installs. True: refused.
-ENFORCE = False
+ENFORCE = True
 
 MANIFEST = "RELEASE-MANIFEST"
 SIGNATURE = "RELEASE-MANIFEST.minisig"

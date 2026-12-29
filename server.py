@@ -1,4 +1,4 @@
-# Version: 3.4.213
+# Version: 3.4.214
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -12389,12 +12389,12 @@ def get_app(config: dict, config_path: str) -> FastAPI:
 
         # An unsigned release is refused before its permissions command (a
         # script in update/, run with sudo) is ever shown.
-        if release_signature.ENFORCE:
-            refusal = _signature_refusal(_staged_signature(update_root, update_dir))
-            if refusal:
-                return _refuse_update(updater.ApplyError(
-                    "not_signed", f"{refusal} Nothing was changed.", 409),
-                    cur_version, new_version)
+        signature = _staged_signature(update_root, update_dir)
+        refusal = _signature_refusal(signature)
+        if refusal:
+            return _refuse_update(updater.ApplyError(
+                "not_signed", f"{refusal} Nothing was changed.", 409,
+                detail="\n".join(signature["files"])), cur_version, new_version)
 
         # v2.40.1: sudoers-drift pre-flight guard. Even if the frontend is
         # bypassed (direct POST, scripting, old cached tab), we refuse to

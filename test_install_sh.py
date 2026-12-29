@@ -42,6 +42,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from release_signature import build_manifest
+
 REPO = Path(__file__).resolve().parent
 INSTALL_SH = REPO / "install.sh"
 RECOVER_SH = REPO / "scripts" / "recover-sudoers.sh"
@@ -867,9 +869,12 @@ class PrivilegesOnly(_Harness):
             with self.subTest(layout=layout):
                 self.put_live(self.LIVE_OLD)
                 st = self.stage(layout)
+                before = build_manifest(st, "9.9.9")
                 r = self.run_sh(["bash", str(st / "scripts/recover-sudoers.sh"),
                                  "--install-dir", str(self.root)], **self.as_root())
                 self.assert_refreshed(r)
+                # an extra or changed file would undo the release's signature
+                self.assertEqual(build_manifest(st, "9.9.9"), before)
                 shutil.rmtree(self.root / "update")
 
     def test_recover_piped_like_curl_bash(self):

@@ -17,6 +17,7 @@ os.environ.setdefault("AERODROME_NO_UPDATE_CHECK", "1")
 
 import atomic_io
 import auto_update
+import release_signature
 import updater
 from config_validator import validate_config
 from test_update_apply import (NEW, OLD, _EndpointCase, _release_files, _zip_release,
@@ -272,6 +273,16 @@ class TestScheduledRun(_EndpointCase):
         self.assertTrue(auto_update.skips(st, NEW))
         self.notifier.notify.assert_called_once()
         self.assertIsNone(self.server._MAINT.holder())
+
+    def test_an_unsigned_release_is_refused_and_announced(self):
+        with mock.patch.object(release_signature, "ENFORCE", True):
+            st = self.tick()
+        self.assertEqual(self.version(), OLD)
+        self.assertEqual(st["last"]["result"], "refused")
+        self.assertIn("isn't a signed Aerodrome release", st["last"]["reason"])
+        self.assertTrue(auto_update.skips(st, NEW))
+        self.notifier.notify.assert_called_once()
+        self.restart.assert_not_called()
 
     def test_a_bad_download_is_tried_again_next_time(self):
         self.assets["aerodrome-v" + NEW + ".zip.sha256"] = b"0" * 64 + b"  x.zip\n"

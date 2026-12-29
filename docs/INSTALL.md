@@ -182,8 +182,9 @@ That's it. The bootstrap walks through these steps:
 5. **Download + verify** — pulls `aerodrome-vX.Y.Z.zip` and the matching
    `.sha256` file from the GitHub Releases page, verifies the checksum,
    and refuses to proceed if it doesn't match. It then checks the
-   release's signature (see *Signed releases*) and tells you when a
-   release isn't signed.
+   release's signature, and refuses a release that isn't signed (see
+   *Signed releases*). All of this happens before the install folder is
+   created.
 6. **Mode + initial configuration** — first asks **Real receiver or
    demo mode?** (interactive menu — pick [1] for a real receiver, [2]
    to install a synthetic feeder alongside Aerodrome for testing). Then
@@ -212,6 +213,8 @@ enable push notifications, and configure the rest.
 --prefix <path>        The install folder itself (default: /opt/aerodrome)
 --version <vX.Y.Z>     Pin to a specific release (default: latest)
 --from-zip <path>      Skip the GitHub fetch and install from a local zip
+--allow-unsigned       Install a release that isn't signed: a version
+                       before 3.4.213, or a zip you built yourself
 --demo                 Demo mode: simulated aircraft, no receiver needed
 --receiver-ip <ip>     ADS-B receiver IP (skips prompt)
 --receiver-port <n>    Receiver port (skips prompt; default 8080)
@@ -333,7 +336,9 @@ bash scripts/bootstrap.sh --from-zip ~/Downloads/aerodrome-vX.Y.Z.zip
 ```
 
 This is the same flow as the curl one-liner but installs from your local
-zip instead of downloading from GitHub. Useful for air-gapped installs.
+zip instead of downloading from GitHub. Useful for air-gapped installs. A
+zip you built or changed yourself isn't signed, so add `--allow-unsigned`
+(see *Signed releases*).
 
 ## Demo mode (v3.1.0)
 
@@ -712,9 +717,9 @@ sudo journalctl -u aerodrome -f      # Follow live logs
 Aerodrome has three update paths, listed by ease of use. The GitHub
 channel is the canonical path for most users — discovery and apply are
 both one-click from the dashboard. The local-zip upload is for users
-who want to apply a specific release zip (e.g. a pre-release, a
-locally-modified build, or a release zip pulled out-of-band). The
-direct-rsync path is the scripted-deployment fallback.
+who want to apply a specific release zip, such as one downloaded on
+another computer. The direct-rsync path is the scripted-deployment
+fallback, and the way to update to a build of your own.
 
 ### Option 1 — In-app GitHub channel (recommended)
 
@@ -735,8 +740,9 @@ No SSH, no downloads, no terminal.
    - Fetches `aerodrome-vX.Y.Z.zip` and `.sha256` from the GitHub
      Releases page for that tag.
    - Verifies the SHA256 checksum (refuses to proceed if it doesn't
-     match), and checks the release's signature (see *Signed releases*
-     below).
+     match).
+   - Checks the release's signature, and refuses a release that isn't
+     signed (see *Signed releases* below).
    - Stages the zip into the update directory and runs the same apply
      flow as a local-zip upload (Option 2 below): unpacks and test-loads
      the new version to the side, switches it in, restarts the service,
@@ -796,11 +802,11 @@ release. No SSH required.
 
 3. **Drag the zip onto the "Upload a release zip" drop zone** (or
    click it to open a file picker). The server extracts the zip,
-   validates that it contains a `VERSION` file and `main.py`, and
-   stages it. You'll see the staged version appear in the Local Update
-   card.
+   validates that it contains a `VERSION` file and `main.py`, stages
+   it and checks its signature. The Local update card shows the staged
+   version and whether it's signed.
 
-4. If the staged version is newer than what's running, click **Apply
+4. If it's signed and newer than what's running, click **Apply
    X.Y.Z & restart**. The server will:
 
    - Copy the release to the side (`.update-staging-<timestamp>/`).
@@ -822,7 +828,7 @@ release. No SSH required.
      the same folder then. A git checkout keeps them.
 
 That's it. If you'd rather stage updates from the command line (handy
-for scripted workflows or quick dev iteration), you can drop the
+for scripted workflows), you can drop the
 unpacked release into `/opt/aerodrome/update/` via rsync or scp:
 
 ```bash
@@ -866,16 +872,27 @@ Aerodrome's maintainer can make. The checksum on GitHub shows that a
 download arrived intact; the signature shows who made it, even if someone
 else got into the GitHub account.
 
-Options 1 and 2 check it before any of the new version runs, and so does
-the one-line installer. If a file was changed, added or removed, or there
-is no signature, the release counts as not signed. For now that is a
-warning (on the Updates page, or in the log for an automatic update) and
-the release still installs; a later version will refuse releases that
-aren't signed.
+From version 3.4.214, a release that isn't signed is refused, and so is one
+with a file changed, added or removed since it was signed. Options 1 and 2
+and automatic updates check this before any of the new version runs, and
+the Updates page names the files. The one-line installer checks it before
+it creates the install folder.
 
-Files you copy into place yourself (Option 3) and git clones aren't
-checked: running `./install.sh` or `git pull` works as before. Versions
-before 3.4.213 aren't signed.
+- **If the Updates page names a file you recognise**, it may be one your
+  computer added while copying (such as `.DS_Store`), or one left in
+  `update/` from another release. Delete it and click **Check again**.
+  Otherwise, download the release again from GitHub.
+- **Versions before 3.4.213 aren't signed.** To install one from scratch,
+  add `--version vX.Y.Z --allow-unsigned` to the one-line installer. The
+  Updates page can't go back to one: see *Rolling back* below, or use
+  Option 3.
+- **A release you built or changed yourself isn't signed either.** For a
+  new install, use `bash scripts/bootstrap.sh --from-zip <zip>
+  --allow-unsigned`. To update an install, use Option 3.
+- **Files you copy into place yourself (Option 3) and git clones aren't
+  checked:** running `./install.sh` or `git pull` works as before.
+
+Only use `--allow-unsigned` when you know where the release came from.
 
 To check a release yourself, unpack it and use the checker from your own
 install:
@@ -913,10 +930,8 @@ Options 1 and 2 check the new version before they change anything:
 - **The same version, or an older one,** is refused (409). Re-installing
   or going back is possible through the API only:
   `POST /api/updates/local/apply?allow_reinstall=true` or
-  `?allow_downgrade=true`. Going back to a release older than 3.4.147
-  (which can't confirm or roll back an update) makes the switch final at
-  once: there is no automatic rollback to the version you left, and its
-  files are kept in `.backups/<timestamp>/`.
+  `?allow_downgrade=true`, and only to a signed release (3.4.213 or
+  later; see *Signed releases*).
 - **One maintenance task at a time.** While an update, restore,
   server-side backup or config import is running, the others are refused
   with what's running and when it started.

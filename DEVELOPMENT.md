@@ -249,6 +249,7 @@ The other release steps:
 - `bash bump-version.sh check` re-runs every required gate and writes nothing.
 - `bash scripts/package-release.sh` builds `../aerodrome-packages/aerodrome-vX.Y.Z.zip` (it runs `check` first and verifies the zip it wrote). It adds `RELEASE-MANIFEST`, a list of every file's sha256.
 - `bash scripts/sign-release.sh X.Y.Z` signs that list with the maintainer's [minisign](https://jedisct1.github.io/minisign/) key and writes the zip's `.sha256`. It asks for the key's password, or takes it from the command in `AERODROME_SIGNING_PASSWORD_CMD`. If you change `release_signature.py`, copy it into `scripts/bootstrap.sh` again (a test compares them).
+- Installs refuse a release that isn't signed with one of the keys in `release_signature.py` (`PUBLIC_KEYS`). To try a zip you built, use `bash scripts/bootstrap.sh --from-zip <zip> --allow-unsigned`. If your fork publishes its own releases, put your own public keys there.
 - `bash scripts/publish-release.sh X.Y.Z --target <sha> --check-only` checks a release for publishing without touching the network; without `--check-only` it publishes the GitHub Release.
 
 Don't edit `VERSION` by hand — the version-string sync across 20+ files is tedious and easy to get wrong.

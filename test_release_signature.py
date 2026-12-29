@@ -5,8 +5,9 @@
   TestTree        a signed release tree, then every way it can be altered.
   TestCommandLine, TestCopies   the two commands; the copy in bootstrap.sh.
 
-Other tests import make_key() and sign_tree() to build signed releases. The
-keys are made from fixed seeds here and sign nothing real.
+Other tests import make_key() and sign_tree() to build signed releases, or
+allow_unsigned() when they are about something else. The keys are made from
+fixed seeds here and sign nothing real.
 """
 import base64
 import contextlib
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import release_signature as rs
 
@@ -64,6 +66,13 @@ class TestKey:
 
 def make_key(name="main"):
     return TestKey(name)
+
+
+def allow_unsigned(case):
+    """For a test about something else, whose releases aren't signed."""
+    p = mock.patch.object(rs, "ENFORCE", False)
+    p.start()
+    case.addCleanup(p.stop)
 
 
 def sign_tree(root, version, key):
@@ -297,7 +306,10 @@ class TestCopies(unittest.TestCase):
             self.assertEqual((len(raw), raw[:2]), (42, b"Ed"))
             self.assertIsNotNone(rs._decode(raw[10:]))
         self.assertEqual(len(set(rs.PUBLIC_KEYS)), len(rs.PUBLIC_KEYS))
-        self.assertFalse(rs.ENFORCE and len(rs.PUBLIC_KEYS) < 2, "enforcing needs a spare key")
+
+    def test_unsigned_releases_are_refused(self):
+        self.assertIs(rs.ENFORCE, True)
+        self.assertGreaterEqual(len(rs.PUBLIC_KEYS), 2, "enforcing needs a spare key")
 
 
 if __name__ == "__main__":

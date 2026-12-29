@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Version: 3.4.213
+# Version: 3.4.214
 # =============================================================================
 # Aerodrome — Curl Install Bootstrap
 # =============================================================================
@@ -8,7 +8,7 @@
 #   bash <(curl -fsSL https://install.aerodromeadsb.com)
 #
 # Local testing (offline install from a release zip already on disk):
-#   bash scripts/bootstrap.sh --from-zip ~/Downloads/aerodrome-v3.0.12.zip --prefix /tmp/ad
+#   bash scripts/bootstrap.sh --from-zip ~/Downloads/aerodrome-vX.Y.Z.zip --prefix /tmp/ad
 #
 # Flags:
 #   --prefix <path>        The install directory itself (default: /opt/aerodrome).
@@ -18,6 +18,8 @@
 #                          trailing space, are refused (inner spaces are fine)
 #   --version <vX.Y.Z>     Pin to a specific release (default: latest)
 #   --from-zip <path>      Skip GitHub fetch; install from a local zip
+#   --allow-unsigned       Install a release that isn't signed: a version
+#                          before 3.4.213, or a zip you built yourself
 #   --receiver-ip <ip>     ADS-B receiver IP (skips prompt)
 #   --receiver-port <n>    ADS-B receiver port (skips prompt; default 8080)
 #   --lat <n>              Receiver latitude (skips prompt)
@@ -35,7 +37,7 @@
 #      and never deletes or takes over an existing folder
 #   3. Verifies/installs prereqs (curl, unzip, sha256sum, python3, python3-venv)
 #   4. Resolves install version via GitHub Releases API (or --version, or --from-zip)
-#   5. Downloads release zip + .sha256, verifies checksum
+#   5. Downloads release zip + .sha256, verifies checksum and signature
 #   6. Extracts to <prefix>
 #   7. Prompts for the bare-minimum config (or reads flags) and patches config.yaml
 #   8. Hands off to the bundled install.sh for venv + systemd + sudoers work
@@ -105,6 +107,8 @@ Flags:
                          with --prefix ~/aerodrome to restore that layout.
   --version <vX.Y.Z>     Pin to a specific release (default: latest)
   --from-zip <path>      Skip GitHub fetch; install from a local zip
+  --allow-unsigned       Install a release that isn't signed: a version
+                         before 3.4.213, or a zip you built yourself
   --demo                 Install in demo mode with simulated aircraft data
                          (skips receiver prompts; uses synthetic feeder)
   --receiver-ip <ip>     ADS-B receiver IP (skips prompt)
@@ -125,7 +129,7 @@ What this script does:
      and never deletes or takes over an existing folder
   3. Verifies/installs prereqs (curl, unzip, sha256sum, python3, python3-venv)
   4. Resolves install version via GitHub Releases API (or --version, or --from-zip)
-  5. Downloads release zip + .sha256, verifies checksum
+  5. Downloads release zip + .sha256, verifies checksum and signature
   6. Extracts to <prefix>
   7. Prompts for the bare-minimum config (or reads flags) and patches config.yaml
   8. Hands off to the bundled install.sh for venv + systemd + sudoers work
@@ -492,6 +496,7 @@ DIST_UNIT="mi"
 TIMEZONE=""
 FORCE=false
 ASSUME_YES=false
+ALLOW_UNSIGNED=false
 DEMO_MODE=false
 
 # Track whether each value was supplied as a flag (skip the prompt) vs. left
@@ -527,6 +532,7 @@ while [ $# -gt 0 ]; do
         --distance-unit)  need_val $# "$1" "${2-}"; DIST_UNIT="$2"; DIST_UNIT_SET=true; shift 2 ;;
         --timezone)       need_val $# "$1" "${2-}"; TIMEZONE="$2"; TIMEZONE_SET=true; shift 2 ;;
         --force)          FORCE=true; shift ;;
+        --allow-unsigned) ALLOW_UNSIGNED=true; shift ;;
         -y|--yes)         ASSUME_YES=true; shift ;;
         -h|--help)        show_help; exit 0 ;;
         *)
@@ -942,42 +948,9 @@ else
     log_ok "SHA256 verified ($(echo "$actual_sha" | cut -c1-12)...)"
 fi
 
-# ---------------------------------------------------------------------------
-# [5/7] Create the install directory + extract
-# ---------------------------------------------------------------------------
-log_step "5/7" "Setting up install directory..."
-
-# Create the prefix only when it didn't exist (step 2 refused anything else
-# that was there). A pre-existing empty folder this account can write is
-# used as it is — never chowned.
-# The prefix itself is created WITHOUT -p: if something created it since
-# step 2 checked (another run, another user), mkdir fails and the folder is
-# left alone instead of being taken over.
-if [ "$PREFIX_PREEXISTED" = false ]; then
-    case "$PREFIX" in
-        "$HOME"/*)
-            mkdir -p -- "$(dirname -- "$PREFIX")"
-            if ! mkdir -- "$PREFIX"; then
-                log_err "$PREFIX appeared while this ran; the installer won't use a folder it didn't create. Re-run."
-                exit 1
-            fi ;;
-        *)
-            log_info "Creating $PREFIX (requires sudo since it's outside your home)..."
-            sudo mkdir -p -- "$(dirname -- "$PREFIX")"
-            if ! sudo mkdir -- "$PREFIX"; then
-                log_err "$PREFIX appeared while this ran; the installer won't take over a folder it didn't create. Re-run."
-                exit 1
-            fi
-            # chown so the user can write release files, config.yaml, etc.
-            # without sudo for the rest of this script and for in-app updates.
-            # Numeric ids: `id -gn` complains when the primary group has no name.
-            sudo chown "$(id -u):$(id -g)" "$PREFIX" ;;
-    esac
-    INSTALL_CREATED_BY_US=true
-fi
-
-# Extract — accept either "aerodrome-vX.Y.Z/..." wrapper or flat layout
-log_info "Extracting to $PREFIX..."
+# Unpack it in the temp folder — accept either "aerodrome-vX.Y.Z/..." wrapper or
+# flat layout
+log_info "Unpacking..."
 extract_tmp="$TMPDIR_BOOT/extracted"
 mkdir -p "$extract_tmp"
 if ! unzip -q "$ZIP_FILE" -d "$extract_tmp"; then
@@ -1000,7 +973,7 @@ if [ -z "$src_root" ] || [ ! -d "$src_root" ]; then
 fi
 
 # Is it the release the maintainer signed? Checked in the temp folder, before
-# any of it reaches the install folder or runs. The program is a copy of
+# the install folder is created and before any of it runs. The program is a copy of
 # release_signature.py (the zip's own copy can't vouch for the zip);
 # test_release_signature.py keeps them identical.
 log_info "Checking the release's signature..."
@@ -1043,7 +1016,7 @@ PUBLIC_KEYS = (
 )
 
 # False: an unsigned release is reported, and still installs. True: refused.
-ENFORCE = False
+ENFORCE = True
 
 MANIFEST = "RELEASE-MANIFEST"
 SIGNATURE = "RELEASE-MANIFEST.minisig"
@@ -1292,10 +1265,53 @@ if __name__ == "__main__":
 RELEASE_SIGNATURE_PY
 if sig_out="$(python3 -I "$TMPDIR_BOOT/release_signature.py" verify "$src_root" 2>&1)"; then
     log_ok "Signed release"
-else
-    log_warn "This isn't a signed Aerodrome release:"
+elif [ "$ALLOW_UNSIGNED" = true ]; then
+    log_warn "This isn't a signed Aerodrome release. Installing it anyway (--allow-unsigned):"
     printf '%s\n' "$sig_out" | sed 's/^/    /'
-    log_warn "Expected for versions before 3.4.213 and for zips you built yourself."
+else
+    log_err "This isn't a signed Aerodrome release, so it can't be installed:"
+    {
+        printf '%s\n' "$sig_out" | sed 's/^/    /'
+        echo "    Aerodrome wasn't installed. Download the release again from"
+        echo "    https://github.com/${REPO}/releases"
+        echo "    Versions before 3.4.213 aren't signed, and neither is a zip you built or"
+        echo "    changed yourself. To install one of those anyway, add --allow-unsigned."
+    } >&2
+    exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# [5/7] Create the install directory + move the release in
+# ---------------------------------------------------------------------------
+log_step "5/7" "Setting up install directory..."
+
+# Create the prefix only when it didn't exist (step 2 refused anything else
+# that was there). A pre-existing empty folder this account can write is
+# used as it is — never chowned.
+# The prefix itself is created WITHOUT -p: if something created it since
+# step 2 checked (another run, another user), mkdir fails and the folder is
+# left alone instead of being taken over.
+if [ "$PREFIX_PREEXISTED" = false ]; then
+    case "$PREFIX" in
+        "$HOME"/*)
+            mkdir -p -- "$(dirname -- "$PREFIX")"
+            if ! mkdir -- "$PREFIX"; then
+                log_err "$PREFIX appeared while this ran; the installer won't use a folder it didn't create. Re-run."
+                exit 1
+            fi ;;
+        *)
+            log_info "Creating $PREFIX (requires sudo since it's outside your home)..."
+            sudo mkdir -p -- "$(dirname -- "$PREFIX")"
+            if ! sudo mkdir -- "$PREFIX"; then
+                log_err "$PREFIX appeared while this ran; the installer won't take over a folder it didn't create. Re-run."
+                exit 1
+            fi
+            # chown so the user can write release files, config.yaml, etc.
+            # without sudo for the rest of this script and for in-app updates.
+            # Numeric ids: `id -gn` complains when the primary group has no name.
+            sudo chown "$(id -u):$(id -g)" "$PREFIX" ;;
+    esac
+    INSTALL_CREATED_BY_US=true
 fi
 
 # Move contents to PREFIX. dotglob+nullglob so dotfiles (.gitignore,

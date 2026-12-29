@@ -19,6 +19,23 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.214] — 2026-12-29
+
+**Aerodrome now refuses to install a release that isn't signed.** The last version started signing releases and warned about one that wasn't. From this version on, a release that isn't signed, or that had a file changed, added or removed since it was signed, can't be installed. That goes for an update from GitHub, an automatic update, a zip you upload, and a release you copy into the `update` folder. The check comes before any of the new version runs, and the version you have keeps running. The Local update card says what's wrong and names the files.
+
+**You don't need to do anything for normal updates.** Every release from 3.4.213 on is signed. If you're coming from 3.4.212 or earlier, this update itself isn't checked, because your current version doesn't know about signatures yet. The next one will be.
+
+**The one-line installer refuses them too**, before it creates the install folder. To install a version from before 3.4.213, or a zip you built or changed yourself, add `--allow-unsigned`. Use it only when you know where the release came from. The Updates page has no such option, so it can't go back to a version from before 3.4.213; "Signed releases" in docs/INSTALL.md says what to do instead. A git clone, and files you copy into the install folder yourself, still aren't checked.
+
+If the card names a file such as `.DS_Store`, your computer probably added it while copying the release. Delete it and click **Check again**.
+
+### Behind the scenes
+
+- `ENFORCE` in `release_signature.py`, and in the copy inside `scripts/bootstrap.sh`, is now `True`.
+- A refused apply answers `409 not_signed`, with the files that differ in `detail`. `allow_downgrade` and `allow_reinstall` don't get around it. API.md has the details.
+- `scripts/bootstrap.sh` now unpacks and checks the release in its temporary folder before it makes the install folder, so a refusal or a failed unpack leaves nothing behind.
+- New tests cover a scheduled update that finds an unsigned release, a zip replaced together with its checksum, and the system permissions command, which must leave a staged release exactly as it was signed.
+
 ## [3.4.213] — 2026-12-29
 
 **Releases are now signed, and the Updates page tells you whether the one you're about to install is.** Until now an update was only checked against a checksum published next to it on GitHub. That catches a damaged download, but not one that somebody swapped along with its checksum. From this version on, every release also carries a signature that only Aerodrome's maintainer can make, covering every file in it.

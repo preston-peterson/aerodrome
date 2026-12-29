@@ -1691,8 +1691,10 @@ def _status(resp):
 
 
 class _EndpointCase(unittest.TestCase):
-    """A throwaway install at OLD with NEW staged in update/aerodrome/."""
+    """A throwaway install at OLD with NEW staged in update/aerodrome/. Its
+    releases aren't signed, and may be applied unless SIGNED_ONLY."""
     LAYOUT = "nested"
+    SIGNED_ONLY = False
 
     @classmethod
     def setUpClass(cls):
@@ -1705,6 +1707,9 @@ class _EndpointCase(unittest.TestCase):
     def setUp(self):
         import sqlite3
         import yaml
+        from test_release_signature import allow_unsigned
+        if not self.SIGNED_ONLY:
+            allow_unsigned(self)
         self.tmp = _tmpdir(self)
         self.inst = _fake_release(self.tmp / "install", OLD, extra={"only_in_old.py": "OLD = 1\n"})
         _write(self.inst / "config.yaml", "web: {port: 18299}\n")
@@ -2116,8 +2121,9 @@ class TestUploadEndpoint(_EndpointCase):
 
 
 class TestSignedReleases(_EndpointCase):
-    """Whether the release is the signed one: reported now, and refused through
-    every route once release_signature.ENFORCE is on."""
+    """Whether the release is the signed one: reported, and refused through
+    every route when it isn't."""
+    SIGNED_ONLY = True
 
     def setUp(self):
         import release_signature
@@ -2128,11 +2134,6 @@ class TestSignedReleases(_EndpointCase):
         self.root = self.inst / "update" / "aerodrome"
         p = mock.patch.object(release_signature, "PUBLIC_KEYS",
                               (make_key("spare").public, self.key.public))
-        p.start()
-        self.addCleanup(p.stop)
-
-    def enforce(self):
-        p = mock.patch.object(self.rs, "ENFORCE", True)
         p.start()
         self.addCleanup(p.stop)
 
@@ -2153,7 +2154,6 @@ class TestSignedReleases(_EndpointCase):
         self.restart.assert_not_called()
 
     def test_signed_applies_in_both_layouts(self):
-        self.enforce()
         for layout in ("nested", "flat"):
             with self.subTest(layout=layout):
                 shutil.rmtree(self.inst)
@@ -2171,8 +2171,9 @@ class TestSignedReleases(_EndpointCase):
                 self.assertTrue(b["signature"]["signed"])
                 self.assertTrue((self.inst / self.rs.MANIFEST).is_file())
 
-    def test_unsigned_only_warns_for_now(self):
-        self.assertFalse(self.rs.ENFORCE)
+    def test_with_the_switch_off_unsigned_only_warns(self):
+        from test_release_signature import allow_unsigned
+        allow_unsigned(self)
         c = self.check()
         self.assertTrue(c["available"])
         self.assertEqual((c["signature"]["signed"], c["signature"]["code"]), (False, "unsigned"))
@@ -2183,8 +2184,7 @@ class TestSignedReleases(_EndpointCase):
         self.assertFalse(b["signature"]["signed"])
         self.assertIn("not a signed release", "\n".join(logs.output))
 
-    def test_enforced_unsigned_and_tampered(self):
-        self.enforce()
+    def test_unsigned_and_tampered_are_refused(self):
         self.assertFalse(self.check()["available"])
         self.assertApplyRefused("no signature")
         self.sign(self.root, NEW, self.key)
@@ -2197,7 +2197,6 @@ class TestSignedReleases(_EndpointCase):
         self.assertApplyRefused("One of its files")
 
     def test_the_copy_that_is_switched_in_is_the_one_checked(self):
-        self.enforce()
         self.sign(self.root, NEW, self.key)
         real = updater.stage
 
@@ -2208,10 +2207,17 @@ class TestSignedReleases(_EndpointCase):
         with mock.patch.object(updater, "stage", swapped):
             self.assertApplyRefused("One of its files")
 
-    def test_enforced_never_shows_an_unsigned_releases_sudo_command(self):
-        self.enforce()
+    def test_an_unsigned_releases_sudo_command_is_never_shown(self):
         _write(self.root / "install.sh", "# SUDOERS_VERSION: 999\n")
         _write(self.root / "scripts" / "recover-sudoers.sh", "#!/bin/bash\n")
+        dropin = self.tmp / "sudoers-aerodrome"
+        _write(dropin, "# SUDOERS_VERSION: 4\n")
+        p = mock.patch.object(self.server, "SUDOERS_DROPIN", dropin)
+        p.start()
+        self.addCleanup(p.stop)
+        with mock.patch.object(self.rs, "ENFORCE", False):      # it would be shown
+            self.assertIn("recovery_command", self.check()["sudoers"])
+            self.assertEqual(_body(self.apply())["error"], "sudoers_refresh_required")
         self.assertNotIn("recovery_command", self.check()["sudoers"])
         r = self.apply()
         self.assertEqual(_body(r)["code"], "not_signed")
@@ -2227,32 +2233,30 @@ class TestSignedReleases(_EndpointCase):
         self.sign(self.root, NEW, self.key)
         files = {str(p.relative_to(self.root)): p.read_text()
                  for p in self.root.rglob("*") if p.is_file()}
-        self.enforce()
         b = _body(self.ep("/api/updates/local/upload")(
             file=_upload(_zip_release(files, wrapper="aerodrome-v" + NEW))))
         self.assertTrue(b["available"] and b["signature"]["signed"], b)
         self.assertTrue(_body(self.apply())["ok"])
 
     def test_going_back_to_an_unsigned_release_is_refused_too(self):
-        self.enforce()
         self.stage_release("3.4.100")
         r = self.apply(allow_downgrade=True)
         self.assertEqual(_body(r)["code"], "not_signed")
 
 
 class TestSignedGithubApply(TestGithubApply):
-    """The download route, enforced: the same checks hold for a signed zip,
-    and a zip whose .sha256 was replaced along with it is refused."""
+    """The download route: the same checks hold for a signed zip, and a zip
+    whose .sha256 was replaced along with it is refused."""
+    SIGNED_ONLY = True
 
     def setUp(self):
         import release_signature
         from test_release_signature import make_key, sign_tree
         super().setUp()
         key = make_key()
-        for name, value in (("PUBLIC_KEYS", (key.public,)), ("ENFORCE", True)):
-            p = mock.patch.object(release_signature, name, value)
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch.object(release_signature, "PUBLIC_KEYS", (key.public,))
+        p.start()
+        self.addCleanup(p.stop)
         self.tree = self.tmp / "signed"
         for rel, text in _release_files(NEW).items():
             _write(self.tree / rel, text)
@@ -2273,6 +2277,7 @@ class TestSignedGithubApply(TestGithubApply):
         with mock.patch("urllib.request.urlopen", self.urlopen):
             r = self.ep("/api/updates/github/apply")(snapshot_db=False)
         self.assertEqual((_status(r), _body(r)["code"]), (409, "not_signed"))
+        self.assertEqual(_body(r)["detail"], "server.py (changed)")
         self.assertEqual(self.live_snapshot(), live)
         self.restart.assert_not_called()
 

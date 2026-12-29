@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.213 -->
+<!-- Version: 3.4.214 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -348,11 +348,11 @@ The bootstrap detects your platform, installs prerequisites (`unzip`,
 plus Python's venv module — separately packaged on Debian-family,
 bundled into the main python3 package on Fedora/Arch/openSUSE),
 downloads the latest release zip from GitHub Releases, verifies its
-SHA256 checksum, prompts you to pick real-receiver or demo mode,
-prompts for the bare minimum config (receiver IP/port, lat/lon,
-distance unit), and hands off to the bundled `install.sh` to create
-a Python venv, install the systemd service, and start it. The whole
-thing typically takes under a minute. When it finishes, open
+SHA256 checksum and its signature, prompts you to pick real-receiver
+or demo mode, prompts for the bare minimum config (receiver IP/port,
+lat/lon, distance unit), and hands off to the bundled `install.sh` to
+create a Python venv, install the systemd service, and start it. The
+whole thing typically takes under a minute. When it finishes, open
 `http://your-host:8000/` in a browser and visit
 **gear menu → Configuration** to adjust the timezone, set up a
 watchlist, enable push notifications, and configure the rest — no
@@ -390,7 +390,7 @@ you can also run it directly from a local copy with `--from-zip <path>`
 to install from a zip you've already downloaded:
 
 ```bash
-bash scripts/bootstrap.sh --from-zip ~/Downloads/aerodrome-v3.0.15.zip
+bash scripts/bootstrap.sh --from-zip ~/Downloads/aerodrome-vX.Y.Z.zip
 ```
 
 Run with `--help` for the full list of flags (receiver settings,

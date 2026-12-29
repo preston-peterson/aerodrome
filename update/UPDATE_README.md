@@ -28,6 +28,13 @@ You have three ways to put a release in this folder:
 3. **Copy files by hand.** Any tool that puts the release's files at one of
    the two layouts above will work.
 
+Only signed Aerodrome releases are accepted. If one of the files was changed,
+added or removed, the Updates page names it and won't apply the release. That
+includes files your computer adds while copying (such as `.DS_Store`) and files
+left here from another release: delete them and click **Check again**.
+"Signed releases" in docs/INSTALL.md has the details, and says how to install a
+version you built yourself.
+
 ## What happens when you apply
 
 1. The release is copied to the side, into `.update-staging-<timestamp>/` —
