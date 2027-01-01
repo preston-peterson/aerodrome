@@ -1,4 +1,4 @@
-<!-- Version: 3.4.215 -->
+<!-- Version: 3.4.216 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -411,11 +411,8 @@
             display: grid;
             grid-template-columns:
                 90px      /* ICAO */
-                200px     /* Callsign (v2.97.4: was 90px; widened to fit
-                             the inline "first seen Xd ago" fs-chip on
-                             one line with the callsign rather than
-                             wrapping it to a second visual line) */
-                minmax(120px, 1fr)  /* Label */
+                90px      /* Callsign */
+                minmax(120px, 1fr)  /* Label, with the "first seen" chip */
                 70px      /* Type */
                 minmax(140px, 1.6fr) /* Description */
                 75px      /* Speed */
@@ -436,8 +433,7 @@
             display: grid;
             grid-template-columns:
                 90px      /* ICAO */
-                200px     /* Callsign (v2.97.4: see watchlist-grid for
-                             rationale — fits "callsign + fs-chip" inline) */
+                200px     /* Callsign, with the "first seen" chip */
                 70px      /* Type */
                 minmax(160px, 1.8fr) /* Description */
                 minmax(100px, 0.8fr) /* Country (v2.83.3) */
@@ -1091,6 +1087,12 @@
                row-card Description in line with Search's appearance. */
             font-family: var(--font);
         }
+        /* The "first seen" chip sits beside the label (Watchlist) or callsign (Military)
+           when there's room, else on its own line under it. */
+        .row-card .col-label { white-space: normal; }
+        .row-card .fs-chip { margin-left: 0; white-space: normal; }
+        .row-card .fs-lead { margin-right: 6px; }
+
         /* v2.83.3: Country column on Military tab. Same ellipsis-on-overflow
            treatment as cell-desc since "United States" / "United Kingdom"
            etc. easily exceed the column width on tablet portraits. Dim
@@ -1812,6 +1814,8 @@
             margin-bottom: 4px;
         }
         .search-results-header .num { text-align: right; }
+        .search-results-header .h-desc { display: flex; flex-wrap: wrap; gap: 0 8px; }
+        .search-results-header .h-desc [data-c=sightings] { margin-left: auto; }
         /* v2.60.0 (Phase 1A.5): clickable column headers. Mirrors the
            .row-grid-header .sortable rules used by Live/Watchlist/
            Military/All — same cursor/hover/arrow treatment for visual
@@ -1821,11 +1825,8 @@
         }
         .search-results-header .sortable:hover { color: var(--t1); }
         .search-results-header .arr { font-size: 9px; margin-left: 3px; }
-        /* Sightings column lives in the drill panel; it's not a
-           top-level visible column on the row but appears in the
-           card meta. To keep the row tight and the grid clean,
-           sightings count is rendered inside the Description cell
-           as a small chip to the right of the type description. */
+        /* The sightings count isn't a grid column of its own: it's a small
+           chip at the right of the Description cell, with its header above. */
 
         .search-card {
             background: var(--bg2); border: 1px solid var(--bdr);
@@ -2960,6 +2961,8 @@
                 <option value="distance:desc">Distance — farthest first</option>
                 <option value="track_length:desc">Track length — longest first</option>
                 <option value="track_length:asc">Track length — shortest first</option>
+                <option value="sightings:desc">Sightings — most first</option>
+                <option value="sightings:asc">Sightings — fewest first</option>
                 <option value="built:asc">Built — oldest first</option>
                 <option value="built:desc">Built — newest first</option>
                 <option value="altitude:desc">Altitude — highest first</option>
@@ -3846,7 +3849,7 @@ function render(tab) {
             html+=`<div class="row-card watchlist-grid ${rc}" style="${bclr}" data-icao="${escapeHtml(ac.icao||'')}" data-seen-at="${escapeHtml(String(ac.seen_at||''))}">
                 <span class="cell-icao col-icao">${icaoCell}</span>
                 <span class="col-callsign">${escapeHtml(ac.callsign||'—')}</span>
-                <span class="cell-desc col-label"><span class="wl-label">${escapeHtml(ac.watchlist_label||'—')}</span>${firstSeenChip(ac.icao)}</span>
+                <span class="cell-desc col-label"><span class="wl-label fs-lead">${escapeHtml(ac.watchlist_label||'—')}</span>${firstSeenChip(ac.icao)}</span>
                 <span class="col-type">${escapeHtml(ac.aircraft_type||'—')}</span>
                 <span class="cell-desc col-desc">${escapeHtml(ac.type_desc||'—')}</span>
                 <span class="c-num col-speed">${fmtSpd(ac.speed)}</span>
@@ -3862,7 +3865,7 @@ function render(tab) {
             // +Add-Watchlist cell as the rightmost column.
             html+=`<div class="row-card military-grid ${rc}" style="${bclr}" data-icao="${escapeHtml(ac.icao||'')}" data-seen-at="${escapeHtml(String(ac.seen_at||''))}">
                 <span class="cell-icao col-icao">${icaoCell}</span>
-                <span class="col-callsign">${escapeHtml(ac.callsign||'—')}${firstSeenChip(ac.icao)}</span>
+                <span class="col-callsign"><span class="fs-lead">${escapeHtml(ac.callsign||'—')}</span>${firstSeenChip(ac.icao)}</span>
                 <span class="col-type">${escapeHtml(ac.aircraft_type||'—')}</span>
                 <span class="cell-desc col-desc">${escapeHtml(ac.type_desc||'—')}</span>
                 <span class="col-country" title="${escapeHtml(ac.country||'')}">${escapeHtml(ac.country||'—')}</span>
@@ -6348,6 +6351,7 @@ const _SEARCH_SORT_DEFAULT_DIR = {
     track_length:   'desc',
     // v3.4.206: oldest first (search.py's _SORT_DEFAULT_DIR).
     built:          'asc',
+    sightings:      'desc',
 };
 
 // Load any persisted sort preference. Wrapped in try/catch because
@@ -7012,7 +7016,10 @@ function _renderSearchResults(json){
                 <span class="h-icao sortable" data-c="icao" onclick="srtSearch('icao')">ICAO<span class="arr"></span></span>
                 <span class="h-type sortable" data-c="aircraft_type" onclick="srtSearch('aircraft_type')">Type<span class="arr"></span></span>
                 <span class="h-callsign sortable" data-c="callsign" onclick="srtSearch('callsign')">Callsign<span class="arr"></span></span>
-                <span class="h-desc sortable" data-c="type_desc" onclick="srtSearch('type_desc')">Description<span class="arr"></span></span>
+                <span class="h-desc">
+                    <span class="sortable" data-c="type_desc" onclick="srtSearch('type_desc')">Description<span class="arr"></span></span>
+                    <span class="sortable" data-c="sightings" onclick="srtSearch('sightings')">Sightings<span class="arr"></span></span>
+                </span>
                 <span class="h-operator sortable" data-c="operator" onclick="srtSearch('operator')">Operator<span class="arr"></span></span>
                 <span class="h-country sortable" data-c="country" onclick="srtSearch('country')">Country<span class="arr"></span></span>
                 <span class="h-built num sortable" data-c="built" onclick="srtSearch('built')" title="The year it was built">Built<span class="arr"></span></span>
@@ -7499,8 +7506,8 @@ function _renderSearchCard(r){
 
     // Description cell — type description + sightings count chip on
     // the right edge. v2.64.0: country chip removed from this cell —
-    // country is now its own column. Sightings chip stays here as
-    // informational metadata, not a sort target.
+    // country is now its own column. The sightings chip stays here,
+    // under its own "Sightings" header, which sorts by it.
     // With a date range active, the count that matters is the one in the range
     // (it's also what the Sightings sort goes by); the lifetime count is on hover.
     const inRange = r.window_sightings;

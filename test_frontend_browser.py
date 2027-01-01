@@ -3454,6 +3454,8 @@ class TestListsFitTheScreen(BrowserCase):
             "aircraft_type_desc": "Boeing 737-800", "operator": "Example Airlines", "sighting_count": 1234,
             "flight_count": 1234, "last_seen_at": now - 90000, "speed": 499, "altitude": 33025, "distance": 149.6, "squawk": "1200",
             "year_built": 1998, "track_length_sec": 4000}]}
+        # Long enough ago to show as a date: the longest the "first seen" chip gets.
+        self.site.api["/api/first-seen"] = {"first_seen": {i: now - 300 * 86400 for i in ("AE0001", "A00002")}}
         self.open("/")
         self.advance(1000)
         self.page.evaluate("document.documentElement.style.marginRight = '15px'")
@@ -3501,6 +3503,51 @@ class TestListsFitTheScreen(BrowserCase):
                     const n = e => [...e.children].filter(c => getComputedStyle(c).display !== 'none').length;
                     return [n(h), n(r), getComputedStyle(r).gridTemplateColumns.split(' ').length]; }""", tab)
                 self.assertEqual((head, row), (tracks, tracks), f"{tab} at {width} px")
+
+    def test_first_seen_is_never_cut_off_or_over_the_next_column(self):
+        for tab, cell in (("watchlist", ".col-label"), ("military", ".col-callsign")):
+            self.page.evaluate("t => go(t)", tab)
+            self.page.wait_for_selector(f"#p-{tab} .fs-chip")
+            bad, shown = [], 0
+            for width in self.WIDTHS:
+                self.page.set_viewport_size({"width": width, "height": 900})
+                over = self.page.evaluate("""s => {
+                    const cell = document.querySelector(s), chip = cell.querySelector('.fs-chip');
+                    if (!cell.offsetParent) return null;           // Military's Callsign goes on a phone
+                    const c = cell.getBoundingClientRect(), f = chip.getBoundingClientRect();
+                    return Math.ceil(Math.max(f.right - c.right, f.bottom - c.bottom, chip.scrollWidth - chip.clientWidth)); }""",
+                    f"#p-{tab} .row-card {cell}")
+                shown += over is not None
+                if over is not None and over > 0:
+                    bad.append((width, over))
+            self.assertEqual(bad, [], f"{tab}: (width, px outside the cell)")
+            self.assertGreater(shown, 40)
+        # With room for it, it stays beside the label.
+        self.page.evaluate("go('watchlist')")
+        self.page.set_viewport_size({"width": 1920, "height": 900})
+        tops = self.page.evaluate("[...document.querySelectorAll('#bWatch .col-label > span')].map(e => e.getBoundingClientRect().top)")
+        self.assertLess(abs(tops[0] - tops[1]), 8)
+
+    def test_searchs_sightings_header_sits_over_the_counts_and_sorts(self):
+        self.misfits("search")
+        for width in self.WIDTHS:
+            self.page.set_viewport_size({"width": width, "height": 900})
+            got = self.page.evaluate("""() => {
+                const box = s => document.querySelector(s).getBoundingClientRect();
+                const head = box('.search-results-header [data-c=sightings]'), cell = box('.search-results-header .h-desc');
+                const desc = box('.search-results-header [data-c=type_desc]'), chip = box('.search-card .sightings-chip');
+                return [Math.abs(head.right - chip.right) <= 1, head.left >= cell.left && head.right <= cell.right + 1,
+                        head.left >= desc.right || head.top >= desc.bottom]; }""")
+            self.assertEqual(got, [True, True, True], f"{width} px: (lined up with the counts, inside its cell, clear of Description)")
+        self.page.set_viewport_size({"width": 1400, "height": 900})
+        header = self.page.locator(".search-results-header [data-c=sightings]")
+        for arrow, order in (("▼", "sightings:desc"), ("▲", "sightings:asc")):
+            header.click()
+            self.page.wait_for_function("a => document.querySelector('.search-results-header [data-c=sightings]').textContent === 'Sightings' + a", arg=arrow)
+            self.assertEqual(self.page.input_value("#searchSortMobile"), order)     # the phone's menu has it too
+            asked = [q for path, q in self.site.calls if path == "/api/search"][-1]
+            self.assertEqual(f"{asked['order'][0]}:{asked['dir'][0]}", order)
+        self.assertEqual(self.errors, [])
 
     def test_the_closed_details_panel_opens_inside_the_map(self):
         self.page.set_viewport_size({"width": 1440, "height": 900})

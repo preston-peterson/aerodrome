@@ -19,6 +19,12 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.216] — 2026-12-31
+
+**"First seen" is no longer cut off on the Watchlist tab.** On most screens, the small "first seen 3d ago" note next to a plane's label ended in "…" or didn't show at all. It now sits beside the label when there's room and under it when there isn't, on phones too. Rows are no taller than before. On smaller laptop and tablet screens, the same note on the Military tab ran into the Type column; that is fixed as well.
+
+**Search has a "Sightings" header.** The sightings and flights count at the right of the Description column had no header, and no way to sort by it from there. Click **Sightings** to put the planes you've seen most first, and click again for the fewest. With a date in your search, it goes by the sightings in that range. On a phone, both choices are in the **Sort** menu.
+
 ## [3.4.215] — 2026-12-31
 
 **The Emergencies tab now gets your attention, the way the Watchlist tab does.** When a plane in range squawks 7700 (general emergency), 7600 (radio failure) or 7500 (hijack), the tab pulses red with a dot until you open it, for up to a day. You can change when it does that, how it looks and its color, or turn it off: gear → Configuration → **Alerts**, which replaces the "Watchlist alerts" tab and holds both. The tab also always shows how many emergencies it lists, like Watchlist and Military. While a plane is on one of the codes the tab is red, as before, even with alerts off.
