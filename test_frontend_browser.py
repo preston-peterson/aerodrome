@@ -8,12 +8,14 @@ Needs playwright and a Chromium from requirements-dev.txt; skipped without them,
 and with AERODROME_SKIP_SLOW_TESTS=1. No server runs and nothing leaves the
 machine: every request is answered here or refused.
 """
+import copy
 import glob
 import json
 import os
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 try:
@@ -357,7 +359,7 @@ class TestEmergenciesTab(BrowserCase):
         self.site.api["/api/status"] = _status()
         self.site.api["/api/emergencies"] = {
             "emergencies": list(rows), "total": len(rows), "fill": {"done": done, "pct": 100 if done else 40, "since": self.T0 - 90 * 86400},
-            "codes": {"7700": "General emergency", "7600": "Radio failure", "7500": "Hijack"}}
+            "codes": {"7700": "General emergency", "7600": "Radio failure", "7500": "Hijack"}, "last_updated": self.T0}
         self.open("/")
         self.advance(1000)
         self.page.click(".tab[data-t=emergencies]")
@@ -392,7 +394,7 @@ class TestEmergenciesTab(BrowserCase):
         self.site.api["/api/live"] = _aircraft(2)
         self.advance(61000)
         self.assertNotIn("has-emergency", self.page.get_attribute(tab, "class"))
-        self.assertFalse(self.page.is_visible("#cEmerg"))
+        self.assertEqual(self.text("#cEmerg"), "1")                           # the count is the list's
         self.assertEqual(self.page.locator(f"{tab} .emergency-dot").count(), 0)
         self.assertEqual(len(self.ends()), 1)                                 # the history stays
 
@@ -437,6 +439,113 @@ class TestEmergenciesTab(BrowserCase):
             self.assertTrue(lines[0].startswith("started_utc,"))
             self.assertEqual(len(lines) - 1, rows)
         self.assertIn("Left range still on 7700", lines[1])
+
+
+class TestEmergencyTabAlert(BrowserCase):
+    """v3.4.215: the Emergencies tab counts the rows it lists, and alerts like the Watchlist tab."""
+
+    T0 = TestEmergenciesTab.T0
+    TAB = ".tab[data-t=emergencies]"
+
+    def start(self, ago=3600, lasted=600, live=0, count=10, **cfg):
+        self.site.api["/api/status"] = _status()
+        self.site.api["/api/ui-config"] = {"emergency_alerts": dict(
+            {"enabled": True, "trigger": "continuous_dismissable", "effect": "pulse_dot", "color": "#ef4444"}, **cfg)}
+        self.say(ago, lasted, live, count)
+        self.open("/")
+        self.advance(1000)
+
+    def say(self, ago=3600, lasted=600, live=0, count=10):
+        at = None if ago is None else self.T0 - ago
+        self.site.api["/api/emergencies/summary"] = {
+            "count": count, "latest_at": at, "last_at": at and at + lasted, "last_updated": self.T0}
+        self.site.api["/api/emergencies"] = {
+            "emergencies": [TestEmergenciesTab.one(self, "C0F001", "7700", ago, lasted)] if at else [],
+            "total": count, "fill": {"done": True, "pct": 100, "since": self.T0 - 90 * 86400},
+            "codes": {"7700": "General emergency", "7600": "Radio failure", "7500": "Hijack"}, "last_updated": self.T0}
+        self.site.api["/api/live"] = _aircraft(2)
+        for ac in self.site.api["/api/live"]["aircraft"][:live]:
+            ac["squawk"] = "7700"
+
+    def go(self, tab):
+        self.page.click(f".tab[data-t={tab}]")
+        self.advance(500, 100)
+
+    def look(self):
+        """What the tab shows: its alert class, red or not, and the dot that means "right now"."""
+        cls = self.page.get_attribute(self.TAB, "class").split()
+        return (next((c for c in cls if c.startswith("wa-")), None), "has-emergency" in cls,
+                self.page.locator(f"{self.TAB} .emergency-dot").count())
+
+    def test_the_count_is_always_there(self):
+        self.start(ago=None, count=0)
+        self.assertEqual((self.text("#cEmerg"), self.look()), ("0", (None, False, 0)))
+        self.say(ago=9 * 86400, count=10)
+        self.advance(61000)
+        self.assertEqual((self.text("#cEmerg"), self.look()), ("10", (None, False, 0)))    # an old one doesn't alert
+
+    def test_until_you_open_the_tab(self):
+        self.start()
+        self.assertEqual(self.look(), ("wa-pulse-dot", False, 0))
+        self.go("emergencies")
+        self.assertEqual(self.look(), (None, False, 0))
+        self.go("live")
+        self.assertEqual(self.look(), (None, False, 0))
+        self.advance(61000)
+        self.assertEqual(self.look(), (None, False, 0))
+        self.open("/")                                                 # remembered over a reload
+        self.advance(1000)
+        self.assertEqual(self.look(), (None, False, 0))
+        self.say(ago=60, count=11)                                     # a new one
+        self.advance(61000)
+        self.assertEqual((self.text("#cEmerg"), self.look()), ("11", ("wa-pulse-dot", False, 0)))
+        self.assertEqual(self.errors, [])
+
+    def test_one_that_arrives_while_youre_on_the_tab_counts_as_seen(self):
+        self.start()
+        self.go("emergencies")
+        self.say(ago=60)
+        self.advance(61000)
+        self.go("live")
+        self.assertIsNone(self.look()[0])
+
+    def test_happening_now(self):
+        self.start(ago=300, lasted=300, live=1)
+        for _ in range(2):
+            self.assertEqual(self.look(), ("wa-pulse-dot", True, 0))   # one dot, not two, and it stays so
+            self.page.evaluate("_emTabState()")
+        self.go("emergencies")
+        self.assertEqual(self.look(), (None, True, 1))
+        self.go("live")
+        self.assertEqual(self.look(), (None, True, 1))                 # looked at, still going on
+
+    def test_only_while_its_happening(self):
+        self.start(trigger="live", live=1)
+        self.assertEqual(self.look()[0], "wa-pulse-dot")
+        self.say(live=0)
+        self.advance(6000)
+        self.assertEqual(self.look(), (None, False, 0))
+
+    def test_for_a_day_even_after_you_look(self):
+        self.start(trigger="continuous", ago=80000, lasted=600)
+        self.go("emergencies")
+        self.assertIsNone(self.look()[0])
+        self.go("live")
+        self.assertEqual(self.look()[0], "wa-pulse-dot")
+        self.say(ago=88000, lasted=600)
+        self.advance(61000)
+        self.assertIsNone(self.look()[0])
+
+    def test_effect_color_and_off(self):
+        for effect, cls in (("pulse", "wa-pulse"), ("dot", "wa-dot"), ("flash", "wa-flash")):
+            with self.subTest(effect=effect):
+                self.start(effect=effect, color="#00aaff")
+                self.assertEqual(self.look()[0], cls)
+                self.assertIn("#00aaff", self.page.get_attribute(self.TAB, "style"))
+        self.start(enabled=False)
+        self.assertEqual(self.look(), (None, False, 0))
+        self.start(enabled=False, live=1)
+        self.assertEqual(self.look(), (None, True, 1))                 # red while it's happening, as on the other tabs
 
 
 class TestLiveRowFocusesRadar(BrowserCase):
@@ -3534,6 +3643,118 @@ class TestConfigTakeoffsAndLandings(_ConfigPage):
         self.assertIsNotNone(self.page.query_selector('input[data-path="stats.groups.airports"]'))
         self.assertIn("Busiest airports, last 30 days", self.page.inner_text("body"))
         self.assertEqual(self.errors, [])
+
+
+class TestEverySettingIsOnTheConfigurationPage(_ConfigPage):
+    """Nothing may be settable only in config.yaml: each setting in config.yaml.example has a
+    control on the Configuration page, and so does each Stats card the server knows."""
+
+    # Settings with an editor of their own, which doesn't carry the setting's path.
+    OWN_EDITOR = {
+        "demo.enabled": "the Demo tab's switch-to-real wizard",
+        "flightaware.monthly_limit": "shown as a monthly dollar budget",
+        "military.callsign_prefixes": "a list editor",
+        "military.icao_prefixes": "a list editor",
+        "military.special_aircraft": "a list editor",
+        "notifications.enabled": "the Enable / Disable button",
+        "stats.groups_order": "dragging the groups",
+        "stats.range_rose.distance_buckets": "one comma-separated field",
+        "watchlist": "the Watchlist tab on the main page",
+    }
+
+    def paths_on_the_page(self):
+        found = set()
+        for tab in self.page.evaluate("TABS.map(t => t.id)"):
+            self.tab(tab)
+            found |= set(self.page.eval_on_selector_all("#content [data-path]", "els => els.map(e => e.dataset.path)"))
+        return found
+
+    def test_every_setting_and_stats_card(self):
+        import yaml
+        example = yaml.safe_load((ROOT / "config.yaml.example").read_text())
+        def leaves(node, path=""):
+            if isinstance(node, dict) and node:
+                return [p for k, v in node.items() for p in leaves(v, f"{path}.{k}".strip("."))]
+            return [path]
+        settings = {p for p in leaves(example) if not any(p == own or p.startswith(own + ".") for own in self.OWN_EDITOR)}
+        self.assertGreater(len(settings), 100)
+        with mock.patch.dict(_CONFIG, example, clear=True):
+            self.open_config(_ntfy_status("not_installed"))
+            on_page = self.paths_on_the_page()
+        self.assertEqual([p for p in self.OWN_EDITOR if p in on_page], [], "these don't need to be exceptions")
+        self.assertEqual(sorted(settings - on_page), [], "settings with no control on the Configuration page")
+        server = (ROOT / "server.py").read_text()
+        cards = {f"stats.cards.{c}" for c in re.findall(r'card_check\("([a-z]\w+)"\)', server)}
+        self.assertGreater(len(cards), 20)
+        self.assertEqual(sorted(cards - on_page), [], "Stats cards that can't be turned off on the page")
+        self.assertEqual(self.errors, [])
+
+
+class TestConfigAlerts(_ConfigPage):
+    """Configuration → Alerts, and the settings that used to be only in config.yaml."""
+
+    def setUp(self):
+        super().setUp()
+        self.saved = copy.deepcopy(_CONFIG)
+        self.addCleanup(lambda: (_CONFIG.clear(), _CONFIG.update(self.saved)))
+
+    def now(self, path):
+        return self.page.evaluate(f"getAt(workingConfig, {json.dumps(path)})")
+
+    def test_the_two_tabs_are_set_separately(self):
+        self.open_config(_ntfy_status("not_installed"))
+        self.tab("alerts")
+        self.assertEqual(self.page.eval_on_selector_all("#content .section-title", "els => els.map(e => e.textContent)"),
+                         ["Watchlist tab", "Emergencies tab"])
+        # Nothing saved yet for emergencies: what the server does by default.
+        self.assertTrue(self.page.is_checked('[data-path="emergency_alerts.enabled"]'))
+        self.assertEqual(self.page.input_value('[data-path="emergency_alerts.trigger"]'), "continuous_dismissable")
+        self.assertEqual(self.page.input_value('[data-path="emergency_alerts.color"]'), "#ef4444")
+        self.page.select_option('[data-path="emergency_alerts.trigger"]', "live")
+        self.page.fill('[data-path="emergency_alerts.color"]', "#00aaff")
+        self.assertEqual(self.now("emergency_alerts"), {"trigger": "live", "color": "#00aaff"})
+        self.assertEqual(self.now("watchlist_alerts"), self.saved["watchlist_alerts"])
+        self.assertEqual(self.page.input_value('[data-path="watchlist_alerts.color"]'), "#f59e0b")
+        self.assertTrue(self.page.evaluate("tabIsDirty('alerts')"))
+        self.assertEqual(self.page.evaluate("tabForPath('emergency_alerts.color')"), "alerts")
+        self.assertEqual(self.errors, [])
+
+    def test_a_checkbox_starts_where_the_fields_do(self):
+        self.open_config(_ntfy_status("not_installed"))
+        self.tab("alerts")
+        left = lambda s: self.page.query_selector(s).bounding_box()["x"]
+        self.assertLess(abs(left('[data-path="emergency_alerts.enabled"]') - left('[data-path="emergency_alerts.trigger"]')), 5)
+
+    def test_the_update_message_has_one_switch_on_two_tabs(self):
+        self.open_config(_ntfy_status("not_installed"))
+        box = '[data-path="updates.github.notify.ntfy"]'
+        self.tab("notifications")
+        self.assertFalse(self.page.is_checked(box))
+        self.page.check(box)
+        self.tab("updates")
+        self.assertTrue(self.page.is_checked(box))
+        # Notifications turned off: the page says nothing will be sent, and where to go.
+        hint = self.page.locator(".form-label-hint", has_text="Aerodrome update")
+        self.assertNotIn("nothing is sent", hint.inner_text())
+        self.tab("notifications")
+        self.page.evaluate("nfStateClickDisable()")
+        self.tab("updates")
+        self.assertIn("nothing is sent until you turn them on", hint.inner_text())
+        self.page.uncheck(box)
+        hint.locator("a").click()
+        self.page.wait_for_function("activeTab === 'notifications'")
+        self.assertFalse(self.page.is_checked(box))
+
+    def test_the_disk_percentage_is_stored_as_a_fraction(self):
+        self.open_config(_ntfy_status("not_installed"))
+        self.tab("notifications")
+        field = '[data-path="notifications.capacity.disk_free_pct_floor"]'
+        self.assertEqual(self.page.input_value(field), "5")
+        self.page.fill(field, "7.5")
+        self.assertEqual(self.now("notifications.capacity.disk_free_pct_floor"), 0.075)
+        self.tab("alerts")
+        self.tab("notifications")
+        self.assertEqual(self.page.input_value(field), "7.5")
 
 
 class TestConfigNoAircraftWarning(_ConfigPage):

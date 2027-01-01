@@ -1,4 +1,4 @@
-# Version: 3.4.214
+# Version: 3.4.215
 """
 collector.py — ADS-B data fetcher and classifier.
 
@@ -552,21 +552,12 @@ STATS_MIN_ROWS = 1000                    # below this any plan is fast
 STATS_BIG_TABLE_ROWS = 1_000_000         # say so in the log before analyzing one
 STATS_ROWS_KEY = "stats_rows"            # _aerodrome_meta: {table: rows at its last ANALYZE}
 
-# v2.48.0: per-ICAO "last seen squawk" map used to detect EDGES into an
-# emergency code (7500/7600/7700) rather than re-firing every poll while
-# the aircraft stays in that state. Keyed by ICAO hex; value is the most
-# recently observed squawk string (or "" if no squawk on last sighting).
-# Not persisted across restarts — on restart every ongoing emergency
-# squawker will fire once, which is the right default behavior.
+# v2.48.0: each visible plane's squawk as of its last sighting ("" if it sent
+# none), which emergencies.on_poll stores at the end of a poll. Not persisted.
 _last_squawk_by_icao: Dict[str, str] = {}
-# Canonical emergency-squawk set (mirrors server.py::EMERGENCY_SQUAWKS and
-# templates/index.html::EMERGENCY_SQUAWKS). Kept in sync by value, not by
-# code sharing — see CONTRIBUTING notes on squawk constants.
-_EMERGENCY_SQUAWK_LABELS = {
-    "7500": "HIJACK",
-    "7600": "RADIO FAIL",
-    "7700": "GENERAL EMERGENCY",
-}
+# v3.4.215: each plane's latest emergency, by the Emergencies tab's own rule
+# (emergencies.advance), so one emergency is one message to the phone.
+_emergency_by_icao: Dict[str, dict] = {}
 
 
 def set_notifier(notifier) -> None:
@@ -809,8 +800,8 @@ def _safe_notify(event: str, title: str, body: str, **kwargs) -> None:
         logger.warning("Notifier threw (ignoring): %s", e)
 
 
-def _watchlist_route_line(config: Dict, callsign: Optional[str]):
-    """v3.4.168: when flightaware.watchlist_lookups is on (and a key is set), a
+def _alert_route_line(config: Dict, callsign: Optional[str]):
+    """For a watchlist or emergency alert: when flightaware.watchlist_lookups is on (and a key is set), a
     callable for Notifier.notify(extra_line=...) that looks the flight up on
     FlightAware and returns "Route: KBOS Boston → KDEN Denver (FlightAware)".
     Notify calls it only for an alert that actually sends, so the cooldown
@@ -4618,43 +4609,38 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
                 atd_best_start, atd_best_end, atd_best_dur,
             ))
 
-            # v2.48.0: emergency-squawk edge detection. We fire an
-            # emergency_squawk event when an aircraft's current squawk is
-            # 7500/7600/7700 AND the previous observation we have of this
-            # ICAO was either absent (fresh appearance) or a DIFFERENT
-            # squawk. That way a plane circling in range with a stuck 7700
-            # fires once, not every minute. Per-ICAO cooldown in the
-            # notifier (default 60min) adds belt-and-suspenders protection.
-            #
-            # _last_squawk_by_icao is process-local; on restart, ongoing
-            # emergency squawkers fire once — which is the correct default
-            # (the operator probably wants to know there's an active
-            # emergency after a service restart).
+            # A plane on an emergency code (v2.48.0; one message per emergency since
+            # v3.4.215). Raised on every poll while it's on the code; `once` sends it a
+            # single time, so one held back by quiet hours or a failed send goes out
+            # later if the plane is still on the code. What's been sent is only in
+            # memory: after a restart, an emergency still going on is sent again.
             cur_sq = ac["squawk"] or ""
-            prev_sq = _last_squawk_by_icao.get(ac["hex"], "")
-            if cur_sq in _EMERGENCY_SQUAWK_LABELS and cur_sq != prev_sq:
-                label = _EMERGENCY_SQUAWK_LABELS[cur_sq]
-                callsign = (ac["callsign"] or "").strip() or ac["hex"]
-                type_desc = ac.get("aircraft_type") or "unknown type"
-                alt_str = f"{ac['altitude']:,} ft" if ac.get("altitude") else "altitude unknown"
+            callsign = (ac["callsign"] or "").strip()
+            _last_squawk_by_icao[ac["hex"]] = cur_sq
+            if cur_sq in emergencies.CODES or ac["hex"] in _emergency_by_icao:
+                changed = emergencies.advance(_emergency_by_icao.get(ac["hex"]), now, cur_sq,
+                                              ac.get("altitude"), callsign)
+                if changed:
+                    _emergency_by_icao[ac["hex"]] = changed[-1]
+            if cur_sq in emergencies.CODES:
+                name = callsign or ac["hex"]
+                alt_str = f"{ac['altitude']:,.0f} ft" if ac.get("altitude") else "altitude unknown"
                 _safe_notify(
                     "emergency_squawk",
-                    f"Emergency squawk {cur_sq} - {callsign}",
-                    f"{callsign} ({ac['hex']}) is squawking {cur_sq} ({label}). "
-                    f"Type: {type_desc}. Altitude: {alt_str}.",
+                    f"Emergency squawk {cur_sq} - {name}",
+                    f"{name} ({ac['hex']}) is squawking {cur_sq} ({emergencies.CODES[cur_sq].lower()}). "
+                    f"Type: {ac.get('aircraft_type') or 'unknown'}. Altitude: {alt_str}.",
                     priority="high",
                     tags=["rotating_light"],
                     aircraft_icao=ac["hex"],
-                    click_route="live",
+                    click_route="emergencies",
                     track_url=_build_track_url(
                         ac["hex"],
                         receiver.get("track_link_provider") or "airplanes_live",
                     ),
+                    extra_line=_alert_route_line(config, callsign),
+                    once=f"{ac['hex']} {cur_sq} {_emergency_by_icao[ac['hex']]['started_at']}",
                 )
-            # Update the tracker regardless — we want to know what the
-            # aircraft was squawking last poll no matter whether it was
-            # emergency or normal.
-            _last_squawk_by_icao[ac["hex"]] = cur_sq
 
             # v2.51.0: full UPSERT to maintain denormalized search-feature columns.
             # Replaces the old INSERT OR IGNORE pattern. On insert, populate
@@ -4917,7 +4903,7 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
                         ac["hex"],
                         receiver.get("track_link_provider") or "airplanes_live",
                     ),
-                    extra_line=_watchlist_route_line(config, ac.get("callsign")),
+                    extra_line=_alert_route_line(config, ac.get("callsign")),
                 )
         except Exception as e:
             conn.execute("ROLLBACK TO poll_aircraft")
@@ -4960,9 +4946,7 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
 
     # v2.48.0: prune the per-ICAO squawk tracker to what's currently
     # visible. Stops it growing without bound across long-running
-    # installs. An aircraft that drops off then reappears with an
-    # emergency code will fire a fresh notification — which is the
-    # right behavior (we treat "gone for a poll" the same as "new").
+    # installs.
     visible_hexes = {
         clean_icao_hex(raw.get("hex")).lower()
         for raw in raw_list
@@ -4971,6 +4955,8 @@ def _poll_once(config: Dict, watchlist_lookup: Dict):
     for icao in list(_last_squawk_by_icao.keys()):
         if icao.lower() not in visible_hexes:
             del _last_squawk_by_icao[icao]
+    for icao in [i for i, ev in _emergency_by_icao.items() if now - ev["ended_at"] > emergencies.OUT_OF_RANGE]:
+        del _emergency_by_icao[icao]
 
     # v2.51.0 Flavor C: cycle-end FTS5 flush. The UPSERT loop above
     # marked rows fts_dirty=1 whenever an FTS-indexed field changed

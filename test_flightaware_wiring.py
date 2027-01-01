@@ -291,15 +291,15 @@ class TestWatchlistAlertRoute(unittest.TestCase):
     def test_collector_line_only_when_switched_on(self):
         cfg = {"data": {"db_file": "/var/tmp/example/history.db"},
                "flightaware": {"api_key": KEY, "watchlist_lookups": False}}
-        self.assertIsNone(collector._watchlist_route_line(cfg, "EXA412"))
+        self.assertIsNone(collector._alert_route_line(cfg, "EXA412"))
         cfg["flightaware"]["watchlist_lookups"] = True
         cfg["flightaware"]["api_key"] = ""
-        self.assertIsNone(collector._watchlist_route_line(cfg, "EXA412"))
+        self.assertIsNone(collector._alert_route_line(cfg, "EXA412"))
         cfg["flightaware"]["api_key"] = KEY
-        self.assertIsNone(collector._watchlist_route_line(cfg, "  "))
+        self.assertIsNone(collector._alert_route_line(cfg, "  "))
         client = FakeClient(FOUND)
         with mock.patch.object(flightaware, "shared", return_value=client):
-            line = collector._watchlist_route_line(cfg, "exa412")
+            line = collector._alert_route_line(cfg, "exa412")
             self.assertEqual(client.calls, [], "nothing is looked up until the alert sends")
             self.assertEqual(line(), "Route: KBOS Boston → KDEN Denver (FlightAware)")
             self.assertEqual(client.calls, [("lookup", "EXA412")])

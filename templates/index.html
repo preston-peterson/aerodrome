@@ -1,4 +1,4 @@
-<!-- Version: 3.4.214 -->
+<!-- Version: 3.4.215 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2627,7 +2627,7 @@
         <div class="tab on" data-t="live" onclick="go('live')">Live <span class="badge" id="cLive">0</span></div>
         <div class="tab" data-t="watchlist" onclick="go('watchlist')">Watchlist <span class="badge" id="cWatch">0</span></div>
         <div class="tab" data-t="military" onclick="go('military')">Military <span class="badge" id="cMil">0</span></div>
-        <div class="tab" data-t="emergencies" onclick="go('emergencies')">Emergencies <span class="badge" id="cEmerg" style="display:none">0</span></div>
+        <div class="tab" data-t="emergencies" onclick="go('emergencies')">Emergencies <span class="badge" id="cEmerg">0</span></div>
         <div class="tab" data-t="stats" id="tab-stats" onclick="go('stats')" style="display:none">Stats</div>
         <div class="tab" data-t="search" onclick="go('search')">Search</div>
     </div>
@@ -3138,6 +3138,7 @@ let firstSeenMap = {};
 
 // Watchlist alert state
 let waCfg = { enabled: true, trigger: 'continuous_dismissable', effect: 'pulse_dot', color: '#f59e0b' };
+let emCfg = { enabled: true, trigger: 'continuous_dismissable', effect: 'pulse_dot', color: '#ef4444' };
 
 // For "live" trigger mode, we compare watchlist ICAOs against the currently
 // transmitting aircraft in D.live — no timeout needed since D.live IS the
@@ -3205,6 +3206,7 @@ function go(t) {
     document.querySelectorAll('.panel').forEach(e => e.classList.toggle('on', e.id===`p-${t}`));
     if (t==='search') _searchOnOpen();
     if (t==='emergencies') fetchEmergencies();
+    _emTabState();
     // v3.5.0 (radar): start/stop the faster live-map poll + fix map sizing
     // when entering/leaving the Live tab (Leaflet can't measure a hidden
     // container, so invalidateSize must run once the panel is visible).
@@ -6025,23 +6027,47 @@ async function fetchWatchlist(){
 
 // =========================================================================
 // Emergencies tab (v3.4.211): every emergency squawk so far, from /api/emergencies.
-// Red, with a count, only while a plane in range is on one of the codes.
+// The tab's count is the rows it lists. It's red while a plane in range is on one of
+// the codes, and alerts like the Watchlist tab as Configuration → Alerts says.
 // =========================================================================
 let _em = null, _emCode = '', _emShort = false;     // the answer, the code picked ('': all), short ones shown
+let _emSum = {count: 0, latest_at: null, last_at: null, last_updated: 0};   // /api/emergencies/summary
+const EM_ALERT_SEC = 86400;     // an emergency older than a day doesn't alert
+
+function _emSeen(){ try { return Number(localStorage.getItem('em-seen')) || 0; } catch(e){ return 0; } }
+
+function _emAlerting(now){     // now: how many planes are on a code right now
+    if(!emCfg.enabled || activeTab === 'emergencies') return false;
+    if(emCfg.trigger === 'live') return now > 0;
+    if(!_emSum.latest_at || _emSum.last_updated - _emSum.last_at > EM_ALERT_SEC) return false;
+    return emCfg.trigger === 'continuous' || _emSum.latest_at > _emSeen();
+}
 
 function _emTabState(){
     const tab = document.querySelector('.tab[data-t="emergencies"]');
-    const badge = document.getElementById('cEmerg');
     const n = (D.live || []).filter(ac => isEmergencySquawk(ac.squawk)).length;
+    // Looking at the tab counts as having seen what's on it (not in a hidden window).
+    if(activeTab === 'emergencies' && !document.hidden && _emSum.latest_at > _emSeen()){
+        try { localStorage.setItem('em-seen', _emSum.latest_at); } catch(e){ /* it alerts again next time */ }
+    }
+    const alert = _emAlerting(n);
+    document.getElementById('cEmerg').textContent = _emSum.count;
     tab.classList.toggle('has-emergency', n > 0);
-    badge.textContent = n;
-    badge.style.display = n ? '' : 'none';
+    setTabAlert(tab, emCfg, alert);
     let dot = tab.querySelector('.emergency-dot');
-    if(n && !dot){
+    if(n && !alert && !dot){        // the alert has its own look
         dot = document.createElement('span');
         dot.className = 'emergency-dot';
         tab.insertBefore(dot, tab.firstChild);
-    } else if(!n && dot) dot.remove();
+    } else if((!n || alert) && dot) dot.remove();
+}
+
+async function fetchEmergencySummary(){
+    try{
+        const r = await fetch('/api/emergencies/summary');
+        if(r.ok) _emSum = {..._emSum, ...await r.json()};
+    }catch(e){ console.error(e); }
+    _emTabState();
 }
 
 async function fetchEmergencies(){
@@ -6049,6 +6075,10 @@ async function fetchEmergencies(){
         const r = await fetch('/api/emergencies');
         if(!r.ok) throw new Error(`HTTP ${r.status}`);
         _em = await r.json();
+        const listed = _em.emergencies.filter(e => !e.brief);
+        _emSum = {count: listed.length, last_updated: _em.last_updated,
+                  latest_at: Math.max(0, ...listed.map(e => e.started_at)), last_at: Math.max(0, ...listed.map(e => e.ended_at))};
+        _emTabState();
     }catch(e){
         console.error(e);
         if(!_em) document.getElementById('bEmerg').innerHTML = '<div class="empty">The list didn\'t load. Trying again in a minute.</div>';
@@ -6140,8 +6170,18 @@ function exportEmergencies(all){
 }
 
 // =========================================================================
-// Watchlist tab alert — flashes/dots the tab when criteria are met
+// Tab alerts — flash/dot a tab when its criteria are met
 // =========================================================================
+const TAB_ALERT_CLASSES = {pulse_dot: 'wa-pulse-dot', pulse: 'wa-pulse', dot: 'wa-dot', flash: 'wa-flash'};
+
+function setTabAlert(tab, cfg, on){
+    tab.classList.remove(...Object.values(TAB_ALERT_CLASSES));
+    if(!on) return;
+    tab.style.setProperty('--wa-color', cfg.color);
+    tab.classList.add(TAB_ALERT_CLASSES[cfg.effect] || 'wa-pulse-dot');
+}
+
+// The Watchlist tab's (the Emergencies tab's is _emAlerting).
 // Three trigger modes:
 //   new                   — alert when a watchlist aircraft is newly seen
 //                           (dismissable; stays dismissed across reloads
@@ -6158,7 +6198,7 @@ function evaluateWatchlistAlert(){
     if(!tab) return;
 
     // Clear any lingering effect classes first
-    tab.classList.remove('wa-pulse','wa-pulse-dot','wa-dot','wa-flash');
+    setTabAlert(tab, waCfg, false);
 
     if(!waCfg.enabled){
         return;
@@ -6225,25 +6265,14 @@ function evaluateWatchlistAlert(){
         waDismissedKey = dismissalKey;
     }
 
-    if(shouldAlert){
-        tab.style.setProperty('--wa-color', waCfg.color || '#f59e0b');
-        const effectClass = {
-            'pulse_dot': 'wa-pulse-dot',
-            'pulse':     'wa-pulse',
-            'dot':       'wa-dot',
-            'flash':     'wa-flash',
-        }[waCfg.effect] || 'wa-pulse-dot';
-        tab.classList.add(effectClass);
-    }
+    setTabAlert(tab, waCfg, shouldAlert);
 }
 
 // Called when the user clicks the Watchlist tab — dismiss the alert for the
 // current "latest sighting" window. Persists across reloads via localStorage.
 function dismissWatchlistAlert(){
     const tab = document.querySelector('.tab[data-t="watchlist"]');
-    if(tab){
-        tab.classList.remove('wa-pulse','wa-pulse-dot','wa-dot','wa-flash');
-    }
+    if(tab) setTabAlert(tab, waCfg, false);
     // Only persist dismissal for the modes that actually use it.
     // Live mode: no dismissal needed, the alert clears itself.
     if(waCfg.trigger === 'live') return;
@@ -8921,15 +8950,15 @@ async function loadUiConfig(){
             let arrHtml = arr ? arr.outerHTML : '<span class="arr"></span>';
             th.innerHTML = `Distance (${distUnit})${arrHtml}`;
         });
-        // Watchlist alert config
-        if(j.watchlist_alerts){
-            waCfg = {
-                enabled: j.watchlist_alerts.enabled !== false,
-                trigger: j.watchlist_alerts.trigger || 'continuous_dismissable',
-                effect:  j.watchlist_alerts.effect  || 'pulse_dot',
-                color:   j.watchlist_alerts.color   || '#f59e0b',
-            };
-        }
+        // Watchlist and emergency alert config
+        const alertCfg = (c, color) => ({
+            enabled: c.enabled !== false,
+            trigger: c.trigger || 'continuous_dismissable',
+            effect:  c.effect  || 'pulse_dot',
+            color:   c.color   || color,
+        });
+        if(j.watchlist_alerts) waCfg = alertCfg(j.watchlist_alerts, '#f59e0b');
+        if(j.emergency_alerts) emCfg = alertCfg(j.emergency_alerts, '#ef4444');
         // Stats tab config
         if(j.stats){
             statsCfg = {
@@ -9000,7 +9029,7 @@ async function refresh(){
     await fetchLive();
     await fetchMilitary();
     await fetchWatchlist();
-    if(activeTab === 'emergencies') fetchEmergencies();
+    if(activeTab === 'emergencies') fetchEmergencies(); else fetchEmergencySummary();
     // After the three grouped-tab fetches populate D.watchlist/military/all,
     // batch-fetch first-seen timestamps for every visible ICAO in one
     // round-trip. refreshFirstSeen re-renders the three decorated tabs

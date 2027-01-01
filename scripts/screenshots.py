@@ -137,6 +137,10 @@ UI_CFG = {
         "enabled": True, "trigger": "live", "effect": "pulse_dot",
         "color": "#f59e0b",
     },
+    "emergency_alerts": {
+        "enabled": True, "trigger": "continuous_dismissable", "effect": "pulse_dot",
+        "color": "#ef4444",
+    },
     "stats": {
         "enabled": True, "refresh_interval": 300,
         "timezone": "America/Los_Angeles",
@@ -630,14 +634,12 @@ async def screenshot_config_database(browser):
                          ready_fn=ready)
 
 async def screenshot_config_alerts(browser):
-    """v2.50.24: Configuration page, Watchlist alerts tab. Shows the
-    trigger dropdown reduced to its three distinct options after the
-    v2.50.23 cleanup: continuous, continuous_dismissable, live."""
+    """Configuration page, Alerts tab: the Watchlist and Emergencies tabs' alerts."""
     async def ready(p):
         await p.evaluate("switchTab('alerts')")
         await p.wait_for_timeout(400)
     return await _shoot(browser, '/config', 'screenshot-config-alerts.png', machine=True,
-                         viewport={'width': 1400, 'height': 700},
+                         viewport={'width': 1400, 'height': 960},
                          ready_fn=ready)
 
 async def screenshot_config_backup(browser):

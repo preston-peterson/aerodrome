@@ -10,7 +10,7 @@ Usage:
         # each error: {"path": "receiver.port", "message": "Must be 1-65535"}
         return error_response(errors)
 """
-# Version: 3.4.214
+# Version: 3.4.215
 
 import re
 import socket
@@ -549,6 +549,21 @@ def validate_config(cfg: Any) -> Errors:
             if "color" in wa:
                 errs += _validate_color(wa["color"], "watchlist_alerts.color")
 
+    # --- emergency_alerts (v3.4.215): the same four settings for the Emergencies tab ---
+    ea = cfg.get("emergency_alerts")
+    if ea is not None:
+        if not isinstance(ea, dict):
+            errs.append(("emergency_alerts", "Must be a mapping"))
+        else:
+            if "enabled" in ea and not isinstance(ea["enabled"], bool):
+                errs.append(("emergency_alerts.enabled", "Must be true or false"))
+            for key, valid in (("trigger", ("continuous", "continuous_dismissable", "live")),
+                               ("effect", ("dot", "flash", "pulse", "pulse_dot"))):
+                if key in ea and ea[key] not in valid:
+                    errs.append((f"emergency_alerts.{key}", f"Must be one of: {', '.join(valid)}"))
+            if "color" in ea:
+                errs += _validate_color(ea["color"], "emergency_alerts.color")
+
     # --- stats ---
     st = cfg.get("stats")
     if st is not None:
@@ -746,15 +761,11 @@ def validate_config(cfg: Any) -> Errors:
                         # the example config.
                         "emergency_squawk",
                         # v2.50.31: capacity threshold alerts.
-                        "capacity_low", "capacity_recovered",
-                        # v3.0.2: ntfy push when a new release is discovered.
-                        # v3.0.8: added here after a missed-mirror bug — the
-                        # event was registered in notifier.py's KNOWN_EVENTS in
-                        # v3.0.2 but this validator set wasn't updated, so any
-                        # user trying to enable `notifications.events.update_available`
-                        # (which v3.0.7's own Updates-tab helper text instructs
-                        # them to do) hit "Unknown event type" on save.
-                        "update_available",
+                        "capacity_low",
+                        # No longer settings (v3.4.215: notifications.capacity.recovery_notification
+                        # and updates.github.notify.ntfy decide alone), still accepted from an
+                        # older config.yaml or backup.
+                        "capacity_recovered", "update_available",
                     }
                     for k, v in ev.items():
                         if k not in known_events:
@@ -916,56 +927,6 @@ def validate_config(cfg: Any) -> Errors:
                                 errs.append(("updates.github.auto_apply.time",
                                              "Must be a time of day as HH:MM, 24-hour (e.g. 03:00)"))
 
-    # --- cross-cutting: update push notifications require ntfy to be usable ---
-    # v3.0.10: refuse `updates.github.notify.ntfy: true` when the underlying
-    # ntfy infrastructure isn't configured to fire. The Updates-tab UI lets
-    # users toggle this flag without leaving for the Notifications tab, which
-    # made it easy to end up in a "I enabled push but nothing happens" dead
-    # state: the flag is true, but `notifications.enabled` is false or
-    # `notifications.url` is empty, so the notifier never sends. Two cases
-    # produce that dead state and both surface here:
-    #   1. notifications.enabled is missing/false → ntfy master switch is off
-    #   2. notifications.url is missing/empty → no ntfy server to post to
-    # Validation runs only when the user is actively trying to enable the
-    # update-push flag; existing installs with the flag at default (false)
-    # are unaffected. Error path lives on the Updates tab so the UI's
-    # auto-switch-to-error-tab logic delivers the user to the field they
-    # toggled; the message tells them exactly which Notifications-tab keys
-    # to fix before retrying. Same pattern used by the receiver lat/lon
-    # cross-check above (single error, points at one path).
-    upd = cfg.get("updates")
-    nt_cfg = cfg.get("notifications")
-    if isinstance(upd, dict):
-        gh = upd.get("github")
-        if isinstance(gh, dict):
-            notify = gh.get("notify")
-            if isinstance(notify, dict) and notify.get("ntfy") is True:
-                nt_enabled = isinstance(nt_cfg, dict) and bool(nt_cfg.get("enabled"))
-                nt_url = (nt_cfg or {}).get("url") if isinstance(nt_cfg, dict) else None
-                nt_url_set = isinstance(nt_url, str) and nt_url.strip() != ""
-                if not nt_enabled or not nt_url_set:
-                    # v3.0.11: shorter message + clickable link to the
-                    # Notifications tab. Adaptive copy names specifically
-                    # what's missing so the user knows exactly what to fix
-                    # after one click. The error message renders as HTML
-                    # in the /config error-display path (errMsg gets
-                    # injected via template literal, not escaped) which
-                    # makes the <a> tag clickable; /config#notifications
-                    # uses the v2.42.1 URL-hash tab-routing to land the
-                    # user directly on the Notifications tab.
-                    if not nt_enabled and not nt_url_set:
-                        what = "turn ntfy on and set a URL"
-                    elif not nt_enabled:
-                        what = "turn ntfy on"
-                    else:
-                        what = "set a URL"
-                    errs.append((
-                        "updates.github.notify.ntfy",
-                        f"Configure ntfy on the "
-                        f'<a href="/config#notifications">Notifications tab</a>'
-                        f": {what}."
-                    ))
-
     # --- demo (v3.1.0: demo mode with synthetic feeder) ---
     # Optional section. demo.enabled defaults to false at read-time, so
     # existing configs without the section validate cleanly. The flag is
@@ -1099,6 +1060,7 @@ LIVE_KEYS = {
     "military.special_aircraft",
     "watchlist",
     "watchlist_alerts",
+    "emergency_alerts",
     "stats",
     "notifications",
     "all_tab",

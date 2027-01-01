@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.214 -->
+<!-- Version: 3.4.215 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -84,8 +84,9 @@ labels where applicable.
 **Emergencies.** Every time a plane in range squawked 7700 (general
 emergency), 7600 (radio failure) or 7500 (hijack), kept for good. Each one
 says when, how long, and what the plane did next: where it landed, the code
-it went back to, or that it left range still on it. The tab is red only
-while one is happening.
+it went back to, or that it left range still on it. The tab is red while
+one is happening, and pulses after a new one until you open it (you choose
+how, or turn it off).
 
 **Stats.** Today's counts, the takeoffs and landings your receiver saw at
 each nearby airport, all-time records, aircraft-type breakdown,
@@ -259,6 +260,7 @@ aerodrome/
 ├── test_designators.py           unit tests — aircraft type and operator decoders
 ├── test_destructive_endpoints.py unit tests — switch-to-real + watchlist-history deletes
 ├── test_emergencies.py           unit tests — the emergency history: rule, collector, fill-in, how it ended, schema v25
+├── test_emergency_alerts.py      unit tests — emergency alerts: the tab's count, the phone message, settings, retired settings
 ├── test_faa_types.py             unit tests — US planes' types from the FAA registry: rule, generator, history fix, endpoints
 ├── test_feed_owner.py            unit tests — the receiver's registration and owner: schema v20, write and read paths
 ├── test_flightaware.py           unit tests — FlightAware client: lookups, monthly limit, key state

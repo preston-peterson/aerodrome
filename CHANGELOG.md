@@ -19,6 +19,30 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.215] — 2026-12-31
+
+**The Emergencies tab now gets your attention, the way the Watchlist tab does.** When a plane in range squawks 7700 (general emergency), 7600 (radio failure) or 7500 (hijack), the tab pulses red with a dot until you open it, for up to a day. You can change when it does that, how it looks and its color, or turn it off: gear → Configuration → **Alerts**, which replaces the "Watchlist alerts" tab and holds both. The tab also always shows how many emergencies it lists, like Watchlist and Military. While a plane is on one of the codes the tab is red, as before, even with alerts off.
+
+**The emergency message to your phone is better too.** You get one message per emergency, and tapping it opens the Emergencies tab on that plane instead of the Live map. If quiet hours or a failed send held it back, it goes out afterwards as long as the plane is still on the code. It can name the plane's route, if you've turned on FlightAware lookups for alerts. The message is still off until you turn on **Emergency squawk** on the Notifications tab.
+
+**Every setting is now on the Configuration page.** A few could only be changed by editing `config.yaml`:
+
+- how long before the same plane can send another emergency message (Notifications)
+- the low-disk warning as a percentage of the disk (Notifications)
+- on/off boxes for three Stats cards: Top 5 frequent aircraft, Top 5 countries, and Most seen, all time (Stats)
+
+**Messages about new Aerodrome releases now work from one checkbox.** "Send ntfy push notification" on the Updates tab did nothing unless a second setting, found only in `config.yaml`, was on too. Now the one box is enough, and it's also on the Notifications tab as **Aerodrome update**. If you ticked it earlier and nothing ever came, you'll get a message when the next release is out.
+
+Turning notifications off while that box was ticked used to be refused, with an error on another tab. Now it saves, and the Updates tab tells you nothing will be sent. Checkboxes on the Configuration page also line up with the other fields, on every tab.
+
+### Behind the scenes
+
+- New settings block `emergency_alerts` (`enabled`, `trigger`, `effect`, `color`), added to your `config.yaml` on the first start with these defaults: on, until you open the tab, pulse and dot, `#ef4444`. Changes apply without a restart.
+- Three settings are removed from `config.yaml` on that start: `notifications.events.update_available` and `notifications.events.capacity_recovered`, which were second switches for messages that have a visible one, and `notifications.cooldown_minutes.update_available`, which nothing used. If you had set `capacity_recovered` to `false`, that carries over to `notifications.capacity.recovery_notification`. A backup that still has them is accepted.
+- New endpoint `GET /api/emergencies/summary`: the tab's count and when the newest emergency was, without the list. `/api/ui-config` has the alert settings. API.md has the fields.
+- One emergency is now the same thing to the phone message as to the tab: dialing away from the code and straight back, or a few polls without a squawk, doesn't send a second message.
+- A new test fails when a setting in `config.yaml.example`, or a Stats card, has no control on the Configuration page.
+
 ## [3.4.214] — 2026-12-29
 
 **Aerodrome now refuses to install a release that isn't signed.** The last version started signing releases and warned about one that wasn't. From this version on, a release that isn't signed, or that had a file changed, added or removed since it was signed, can't be installed. That goes for an update from GitHub, an automatic update, a zip you upload, and a release you copy into the `update` folder. The check comes before any of the new version runs, and the version you have keeps running. The Local update card says what's wrong and names the files.

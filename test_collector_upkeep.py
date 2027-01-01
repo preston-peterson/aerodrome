@@ -476,8 +476,9 @@ class TestPollNotifications(_DbCase):
                   mock.patch.object(hexdb_resolver, "start_worker")):
             p.start()
             self.addCleanup(p.stop)
-        collector._last_squawk_by_icao.clear()
-        self.addCleanup(collector._last_squawk_by_icao.clear)
+        for known in (collector._last_squawk_by_icao, collector._emergency_by_icao):
+            known.clear()
+            self.addCleanup(known.clear)
 
     def poll(self):
         with mock.patch.object(collector.requests, "get", return_value=_feed([EMERGENCY])):

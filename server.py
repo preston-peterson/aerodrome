@@ -1,4 +1,4 @@
-# Version: 3.4.214
+# Version: 3.4.215
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -2978,6 +2978,17 @@ def get_app(config: dict, config_path: str) -> FastAPI:
             _annotate_pia(ev)
         return dict(found, codes=emergencies_mod.CODES, last_updated=int(time.time()))
 
+    # v3.4.215: the count on the Emergencies tab and what its alert goes by. Every
+    # open dashboard asks once a minute, so it leaves the list itself out.
+    @app.get("/api/emergencies/summary")
+    def get_emergencies_summary():
+        now = int(time.time())
+        conn = _open_db_conn(CONFIG["data"]["db_file"])
+        try:
+            return dict(emergencies_mod.summary(conn, CONFIG, now), last_updated=now)
+        finally:
+            conn.close()
+
     # --- /api/all/drill ---
     # Fetch individual sightings for a specific ICAO within a window.
     # Originally called by the All-tab frontend when the user expanded a
@@ -5368,6 +5379,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         mil = CONFIG.get("military", {})
         # Watchlist alerts — pass through with sensible defaults
         wa = CONFIG.get("watchlist_alerts") or {}
+        ea = CONFIG.get("emergency_alerts") or {}
         # Stats — pass the enabled flag, refresh interval, and which cards to show
         st = CONFIG.get("stats") or {}
         st_cards = st.get("cards") or {}
@@ -5419,6 +5431,12 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                 ),
                 "effect": wa.get("effect", "pulse_dot"),
                 "color": wa.get("color", "#f59e0b"),
+            },
+            "emergency_alerts": {
+                "enabled": bool(ea.get("enabled", True)),
+                "trigger": ea.get("trigger", "continuous_dismissable"),
+                "effect": ea.get("effect", "pulse_dot"),
+                "color": ea.get("color", "#ef4444"),
             },
             "stats": {
                 "enabled": bool(st.get("enabled", True)),

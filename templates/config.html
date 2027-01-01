@@ -1,4 +1,4 @@
-<!-- Version: 3.4.214 -->
+<!-- Version: 3.4.215 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -293,6 +293,8 @@ input:focus, select:focus, textarea:focus {
 }
 input.error, select.error, textarea.error { border-color:var(--red); }
 input[disabled] { opacity:.5; cursor:not-allowed; }
+/* A lone checkbox starts where the other fields do; stretched, it drew itself mid-row. */
+.form-field > input[type="checkbox"] { align-self:flex-start; margin-top:10px; }
 .field-error { font-size:11px; color:var(--red-text); margin-top:2px; }
 .field-tag { display:inline-block; font-size:9px; font-family:var(--mono); padding:1px 6px;
              border-radius:3px; background:rgba(245,158,11,.15); color:var(--amber-text);
@@ -578,7 +580,7 @@ const TABS = [
     { id:'data',          label:'Database',         render:() => sectionData(),             prefix:'data' },
     { id:'logging',       label:'Logging',          render:() => sectionLogging(),          prefix:'logging' },
     { id:'military',      label:'Military',         render:() => sectionMilitary(),         prefix:'military' },
-    { id:'alerts',        label:'Watchlist alerts', render:() => sectionWatchlistAlerts(),  prefix:'watchlist_alerts' },
+    { id:'alerts',        label:'Alerts',           render:() => sectionAlerts(),           prefix:'watchlist_alerts', also:['emergency_alerts'] },
     { id:'stats',         label:'Stats',            render:() => sectionStats(),            prefix:'stats' },
     { id:'notifications', label:'Notifications',    render:() => sectionNotifications(),    prefix:'notifications' },
     { id:'updates',       label:'Updates',          render:() => sectionUpdates(),          prefix:'updates' },
@@ -641,8 +643,7 @@ function switchTab(tabId){
 // v3.0.11: complete the v2.42.1 hash-routing feature by listening for
 // hashchange events. Page-load routing existed but no listener fired
 // when the hash changed later, so clicking an <a href="/config#x"> link
-// (such as the one in v3.0.11's improved validation error message that
-// links from the Updates tab to the Notifications tab) would update the
+// (such as the Updates tab's to the Notifications tab) would update the
 // URL without switching the displayed tab. Browser back/forward across
 // tabs now also works naturally.
 window.addEventListener('hashchange', () => {
@@ -1322,6 +1323,7 @@ function onFieldChange(el) {
             val = null;
         } else {
             val = el.value === '' ? null : Number(el.value);
+            if (val !== null && el.dataset.percent) val /= 100;   // stored as a fraction
         }
     } else {
         val = el.value;
@@ -1976,100 +1978,75 @@ function sectionMilitary() {
 }
 
 // =============================================================================
-// Section: Watchlist alerts
+// Section: Alerts (the Watchlist and Emergencies tabs; v3.4.215 added the second)
 // =============================================================================
-function sectionWatchlistAlerts() {
-    const wa = workingConfig.watchlist_alerts || {};
-    const enabled = wa.enabled !== false;
-    const trigger = wa.trigger || 'continuous_dismissable';
-    const effect = wa.effect || 'pulse_dot';
-    const color = wa.color || '#f59e0b';
-
-    // v2.50.23: 'new' was removed as a separate option because its
-    // behavior was identical to 'continuous_dismissable'. The /api/ui-config
-    // endpoint translates any saved 'new' value transparently, so users
-    // with legacy configs see this dropdown reflect 'continuous_dismissable'
-    // until they save (which writes the canonical name back).
-    const triggerOptions = [
+function sectionAlerts() {
+    return alertCard('watchlist_alerts', 'Watchlist tab', 'when a matching aircraft is seen', '#f59e0b', [
         {value:'continuous', label:'Continuous while any are visible'},
         {value:'continuous_dismissable', label:'Continuous, dismiss by clicking the tab'},
         {value:'live', label:'Only while aircraft is actively transmitting'},
-    ];
-    const effectOptions = [
+    ]) + alertCard('emergency_alerts', 'Emergencies tab', 'when a plane squawks 7700, 7600 or 7500', '#ef4444', [
+        {value:'continuous_dismissable', label:'Until you open the tab (recommended)'},
+        {value:'live', label:'Only while a plane is on the code'},
+        {value:'continuous', label:'For a day after each one, even after you look'},
+    ]) + `<div style="font-size:12px;color:var(--t2);margin-bottom:16px">Messages to your phone are set on the
+        <a href="#notifications" style="color:var(--link)" onclick="switchTab('notifications');return false">Notifications</a> tab.</div>`;
+}
+
+function alertCard(key, title, sub, defaultColor, triggers) {
+    const c = workingConfig[key] || {};
+    // v2.50.23: a saved trigger of 'new' (removed; it did what
+    // 'continuous_dismissable' does) shows as that one and is written back so.
+    const trigger = (!c.trigger || c.trigger === 'new') ? 'continuous_dismissable' : c.trigger;
+    const effects = [
         {value:'pulse_dot', label:'Pulse + notification dot (recommended)'},
         {value:'pulse', label:'Pulse only'},
         {value:'dot', label:'Notification dot only'},
         {value:'flash', label:'Rapid flash (3 seconds)'},
     ];
-
-    const trigOpts = triggerOptions.map(o =>
-        `<option value="${o.value}" ${trigger===o.value?'selected':''}>${o.label}</option>`
-    ).join('');
-    const effOpts = effectOptions.map(o =>
-        `<option value="${o.value}" ${effect===o.value?'selected':''}>${o.label}</option>`
-    ).join('');
-
+    const color = c.color || defaultColor;
+    const options = (list, value) => list.map(o =>
+        `<option value="${o.value}" ${value===o.value?'selected':''}>${o.label}</option>`).join('');
+    const row = (name, hint, input) => `
+            <div class="form-label">
+                <span class="form-label-name">${name}</span>
+                <span class="form-label-hint">${hint}</span>
+            </div>
+            <div class="form-field">${input}</div>`;
     return `
     <div class="section">
-        <div class="card-head" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--bdr)">
-            <div class="section-title">Watchlist alerts</div>
-            <div class="section-sub">flash the Watchlist tab when a matching aircraft is seen (live)</div>
+        <div class="section-head">
+            <div class="section-title">${title}</div>
+            <div class="section-sub">${sub}</div>
         </div>
         <div class="form-grid">
-            <div class="form-label">
-                <span class="form-label-name">Enabled</span>
-                <span class="form-label-hint">turn alerting on or off</span>
-            </div>
-            <div class="form-field">
-                <input type="checkbox" data-path="watchlist_alerts.enabled" ${enabled?'checked':''} onchange="onFieldChange(this)">
-            </div>
-
-            <div class="form-label">
-                <span class="form-label-name">Trigger</span>
-                <span class="form-label-hint">when should the tab alert?</span>
-            </div>
-            <div class="form-field">
-                <select data-path="watchlist_alerts.trigger" onchange="onFieldChange(this)">${trigOpts}</select>
-            </div>
-
-            <div class="form-label">
-                <span class="form-label-name">Effect</span>
-                <span class="form-label-hint">how the alert looks</span>
-            </div>
-            <div class="form-field">
-                <select data-path="watchlist_alerts.effect" onchange="onFieldChange(this)">${effOpts}</select>
-            </div>
-
-            <div class="form-label">
-                <span class="form-label-name">Color</span>
-                <span class="form-label-hint">color of the pulse and dot</span>
-            </div>
-            <div class="form-field">
-                <div class="color-group">
-                    <input type="color" value="${color}"
-                           oninput="onAlertColorChange(this.value)">
-                    <input type="text" value="${color}" style="width:100px"
-                           oninput="onAlertColorChange(this.value)"
-                           data-path="watchlist_alerts.color">
-                </div>
-            </div>
+            ${row('Enabled', 'turn alerting on or off',
+                `<input type="checkbox" data-path="${key}.enabled" ${c.enabled !== false ? 'checked' : ''} onchange="onFieldChange(this)">`)}
+            ${row('Trigger', 'when should the tab alert?',
+                `<select data-path="${key}.trigger" onchange="onFieldChange(this)">${options(triggers, trigger)}</select>`)}
+            ${row('Effect', 'how the alert looks',
+                `<select data-path="${key}.effect" onchange="onFieldChange(this)">${options(effects, c.effect || 'pulse_dot')}</select>`)}
+            ${row('Color', 'color of the pulse and dot',
+                `<div class="color-group">
+                    <input type="color" value="${escapeAttr(color)}" oninput="onAlertColorChange('${key}', this.value)">
+                    <input type="text" value="${escapeAttr(color)}" style="width:100px"
+                           oninput="onAlertColorChange('${key}', this.value)" data-path="${key}.color">
+                </div>`)}
         </div>
     </div>`;
 }
 
-function onAlertColorChange(value){
-    if (!workingConfig.watchlist_alerts) workingConfig.watchlist_alerts = {};
-    workingConfig.watchlist_alerts.color = value;
+function onAlertColorChange(key, value){
+    if (!workingConfig[key]) workingConfig[key] = {};
+    workingConfig[key].color = value;
     // Sync the paired color picker + text input
-    const section = document.querySelector('[data-path="watchlist_alerts.color"]')?.closest('.color-group');
-    if (section) {
-        section.querySelectorAll('input').forEach(inp => {
+    const group = document.querySelector(`[data-path="${key}.color"]`)?.closest('.color-group');
+    if (group) {
+        group.querySelectorAll('input').forEach(inp => {
             if (inp.value !== value) inp.value = value;
         });
     }
-    if (validationErrors['watchlist_alerts.color']) {
-        delete validationErrors['watchlist_alerts.color'];
-    }
+    delete validationErrors[`${key}.color`];
     updateSaveBar();
 }
 
@@ -2412,10 +2389,12 @@ function sectionStats() {
             title: 'Composition',
             hint: 'what kinds of aircraft flew today',
             cards: [
+                ['top_aircraft',      'Top 5 frequent aircraft'],
                 ['top_types',         'Top 5 aircraft types'],
                 ['top_operators',     'Top 5 operators'],
                 ['military_branches', 'Military branch breakdown'],
                 ['category_mix',      'Commercial / GA / Military / Helicopter'],
+                ['top_countries',     'Top 5 countries'],
             ]
         },
         {
@@ -2441,7 +2420,8 @@ function sectionStats() {
             title: 'All-time records',
             hint: 'records beaten since Aerodrome started tracking',
             cards: [
-                ['all_time_records', 'Fastest / highest / lowest / furthest / peak ever'],
+                ['all_time_records',  'Fastest / highest / lowest / furthest / peak ever'],
+                ['most_seen_alltime', 'Most seen, all time'],
             ]
         },
         {
@@ -3080,9 +3060,9 @@ function faInner() {
             class="form-input" id="faBudget" min="0" max="1000" step="0.5" value="${(limit * FA_LOOKUP_USD).toFixed(2)}"
             style="min-width:0;width:110px" oninput="faBudgetChanged(this)">
             <span style="color:var(--t2);font-size:13px" id="faBudgetNote">${_faBudgetNote(limit)}</span></div></div>
-        <div class="form-label"><span class="form-label-name">Look up watchlist aircraft automatically</span>
-          <span class="form-label-hint">Asks FlightAware when a watchlist aircraft's alert goes out, so the alert shows
-          the route without opening it. Busy watchlist aircraft can use up a month's lookups quickly, so this is off
+        <div class="form-label"><span class="form-label-name">Look up the route for alerts</span>
+          <span class="form-label-hint">Asks FlightAware when a watchlist or emergency message goes out, so the message
+          shows the route without opening it. Busy watchlist aircraft can use up a month's lookups quickly, so this is off
           unless you turn it on.</span></div>
         <div class="form-field"><input type="checkbox" data-path="flightaware.watchlist_lookups" ${watch ? 'checked' : ''} onchange="onFieldChange(this)"></div>
       </div>`;
@@ -3327,8 +3307,8 @@ function sectionNotifications() {
                 What should trigger a notification?
             </div>
             <div style="font-size:11px;color:var(--t3);margin-bottom:12px">
-                Defaults are just "receiver offline / recovered." The rest are off
-                until you turn them on.
+                Receiver offline, receiver recovered and the capacity warning start
+                out on. The rest are off until you turn them on.
             </div>
             <div class="cfg-pair" style="gap:8px 16px">
                 ${_nfEventRow('receiver_offline', 'Receiver offline',
@@ -3342,11 +3322,14 @@ function sectionNotifications() {
                 ${_nfEventRow('special_aircraft', 'Special aircraft',
                               'A named aircraft (e.g. Air Force 1) is seen')}
                 ${_nfEventRow('emergency_squawk', 'Emergency squawk',
-                              '7500 (hijack), 7600 (radio fail), or 7700 (general) — default off')}
+                              'A plane in range squawks 7700 (emergency), 7600 (radio failure) or 7500 (hijack)')}
                 ${_nfEventRow('capacity_low', 'Capacity warning',
                               'Disk approaching full or projected to outgrow disk — see thresholds below')}
                 ${_nfEventRow('daily_summary', 'Daily summary',
                               'End-of-day digest at a time you choose — configure below')}
+                ${_nfEventRow('update_available', 'Aerodrome update',
+                              'A new release is out, or an automatic update installed one, failed or was put back',
+                              'updates.github.notify.ntfy')}
             </div>
         </div>
 
@@ -3405,13 +3388,8 @@ function sectionNotifications() {
                 Capacity alerts
             </div>
             <div style="font-size:11px;color:var(--t3);margin-bottom:12px;line-height:1.5">
-                Fires once when disk usage crosses below either threshold,
-                again when it recovers (with a 10% hysteresis margin to
-                prevent flap). Headroom catches the "your retention setting
-                is on a path to fill the disk" planning failure; the absolute
-                floor catches "something else is eating disk regardless."
-                Both conditions trigger the same <code>capacity_low</code> event
-                — turn that event off above to disable all capacity alerts.
+                Sent once when free space drops below any of these, and again
+                when it has recovered by 10% past the limit.
             </div>
             <div class="cfg-pair" style="gap:12px 16px">
                 <div>
@@ -3440,8 +3418,21 @@ function sectionNotifications() {
                            oninput="onFieldChange(this)"
                            style="max-width:150px">
                     <div style="font-size:11px;color:var(--t3);margin-top:4px;line-height:1.4">
-                        Or 5% of total disk (whichever is larger). Adapts to
-                        install scale.
+                        Alert when less than this is free.
+                    </div>
+                </div>
+                <div>
+                    <div style="font-size:11px;color:var(--t2);margin-bottom:4px;
+                                text-transform:uppercase;letter-spacing:.04em">
+                        Free disk floor (% of the disk)
+                    </div>
+                    <input type="number" step="any" min="0" max="100" class="form-input"
+                           data-path="notifications.capacity.disk_free_pct_floor" data-percent="true"
+                           value="${+((cap.disk_free_pct_floor != null ? cap.disk_free_pct_floor : 0.05) * 100).toFixed(4)}"
+                           oninput="onFieldChange(this)"
+                           style="max-width:150px">
+                    <div style="font-size:11px;color:var(--t3);margin-top:4px;line-height:1.4">
+                        The larger of the two floors is the one used.
                     </div>
                 </div>
                 <div>
@@ -3453,9 +3444,7 @@ function sectionNotifications() {
                         Send "back to normal" recovery notification
                     </label>
                     <div style="font-size:11px;color:var(--t3);margin-top:4px;line-height:1.4;margin-left:24px">
-                        When capacity recovers above the threshold (with 10%
-                        margin), fire a <code>capacity_recovered</code> event so
-                        you know it's resolved.
+                        When there's enough space again.
                     </div>
                 </div>
                 <div>
@@ -3467,10 +3456,8 @@ function sectionNotifications() {
                         Threshold evaluation enabled
                     </label>
                     <div style="font-size:11px;color:var(--t3);margin-top:4px;line-height:1.4;margin-left:24px">
-                        Master toggle for the alert state machine. Turning off
-                        skips the threshold check entirely (no probes, no
-                        notifications). The <code>capacity_low</code> event
-                        toggle above is the more granular control.
+                        Off skips the check entirely. To keep the check and only
+                        stop the message, turn off Capacity warning above.
                     </div>
                 </div>
             </div>
@@ -3490,6 +3477,10 @@ function sectionNotifications() {
                 ${field({label:'Special-aircraft cooldown',
                          hint:'minutes before the same special aircraft can notify again',
                          path:'notifications.cooldown_minutes.special_aircraft',
+                         type:'number', min:0, max:1440, step:1})}
+                ${field({label:'Emergency cooldown',
+                         hint:'minutes before the same plane can send another emergency message (0 = no cooldown)',
+                         path:'notifications.cooldown_minutes.emergency_squawk',
                          type:'number', min:0, max:1440, step:1})}
                 ${field({label:'Rate limit',
                          hint:'max notifications per hour across all events (0 = unlimited)',
@@ -3594,8 +3585,9 @@ function sectionNotifications() {
 
 // Helper: one event-toggle row with a label and sub-hint. Reuses the base
 // field() for the checkbox so onFieldChange wires into workingConfig.
-function _nfEventRow(eventKey, label, hint) {
-    const path = `notifications.events.${eventKey}`;
+// `path`: for an event whose switch is a setting elsewhere (updates: the same one
+// the Updates tab shows).
+function _nfEventRow(eventKey, label, hint, path = `notifications.events.${eventKey}`) {
     const val = getAt(workingConfig, path);
     const checked = val ? 'checked' : '';
     return `
@@ -4998,12 +4990,8 @@ async function nfSaveNtfyConfig(trigger) {
 // scheduler wake), so edits here take effect within the scheduler's
 // sleep granularity (~1 hour max) without a service restart.
 //
-// The ntfy toggle is documented as a two-key gate: this flag is necessary
-// but not sufficient — `notifications.events.update_available` (on the
-// Notifications tab) must also be true for the push to actually fire.
-// Same pattern every ntfy event uses; the per-event flag lives with the
-// other event flags rather than here so all ntfy enablement is in one
-// place when troubleshooting.
+// The ntfy toggle is the only switch for update messages (v3.4.215); the
+// Notifications tab shows the same one among its events.
 function sectionUpdates() {
     return `
     <div class="section">
@@ -5113,7 +5101,9 @@ function sectionUpdates() {
             })}
             ${field({
                 label:'Send ntfy push notification',
-                hint:'Push to your phone when a new release is discovered, and when an automatic update installs one, fails, or is put back. Fires once per transition (not every poll). Requires this flag AND notifications.events.update_available (on the Notifications tab) AND notifications.enabled — same two-key gate every ntfy event uses. Default cooldown is 24 hours; tune via notifications.cooldown_minutes.update_available.',
+                hint:'A message to your phone when a new release is out, and when an automatic update installs one, fails or is put back. The same switch as "Aerodrome update" on the Notifications tab.' +
+                     (getAt(workingConfig, 'notifications.enabled') && getAt(workingConfig, 'notifications.url') ? '' :
+                      ' <span style="color:var(--amber-text)">Notifications are turned off, so nothing is sent until you <a href="#notifications">turn them on</a>.</span>'),
                 path:'updates.github.notify.ntfy',
                 type:'checkbox'
             })}

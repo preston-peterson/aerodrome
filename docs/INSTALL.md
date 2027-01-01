@@ -757,11 +757,11 @@ No SSH, no downloads, no terminal.
      (default on).
    - **Light the gear-menu badge** — amber dot on the gear menu across
      every admin page when an update is available (default on).
-   - **Send ntfy push notification** — push to your phone when a new
-     release is discovered. Requires this flag AND
-     `notifications.events.update_available` (on the Notifications tab)
-     AND `notifications.enabled`. Fires once per transition (not every
-     poll). Default cooldown is 24 hours.
+   - **Send ntfy push notification** — a message to your phone when a new
+     release is out, and when an automatic update installs one, fails or is
+     put back (default off). Each release is announced once. The same switch
+     is on the Notifications tab as **Aerodrome update**, and notifications
+     have to be turned on there.
 
 5. **"Check now"** — the button on the GitHub card forces an immediate
    GitHub check regardless of the configured cadence. Useful if you've
@@ -1437,7 +1437,7 @@ editable on the Configuration page, in the tab named in the last column.
 | `display.wallboard_layout` | `ask` | Default layout for the `/board` wall display: `ask` (a one-time picker on each new screen), `radar`, `board` or `hybrid`. Each screen can still choose its own. | Display |
 | `flightaware.api_key` | `""` | Your own FlightAware AeroAPI key, for accurate routes. Blank uses only the free route list. | Display (FlightAware routes) |
 | `flightaware.monthly_limit` | `900` | Lookups Aerodrome allows itself per calendar month (UTC), at $0.005 each; `0` turns lookups off. The page shows it as a dollar budget. | Display (FlightAware routes) |
-| `flightaware.watchlist_lookups` | `false` | Look up watchlist aircraft as soon as they appear, so their alerts show a route. Can use up a month's lookups quickly. | Display (FlightAware routes) |
+| `flightaware.watchlist_lookups` | `false` | Look up the route when a watchlist or emergency message goes out, so the message shows it. Busy watchlist aircraft can use up a month's lookups quickly. | Display (FlightAware routes) |
 | `map.airports` | `major` | Airports on the Live map and the display board: `off`, `major` (major and regional airports) or `all` (also small fields with a paved runway of 3,000 ft or more). Each screen's airport button can change it for that browser. | Map |
 | `map.show_range_rings` | `true` | Show the distance rings around your receiver. | Map |
 | `map.ring_distances` | `50, 100, 150, 200, 250` | Ring distances, in your distance unit. | Map |
@@ -1581,8 +1581,8 @@ label: then they stay where they are). The pill's `×` removes it.
 
 Aerodrome can flash the Watchlist tab when a matching aircraft is
 seen, so you don't need to keep the tab open to catch activity.
-Configure in the web UI (gear → Configuration → Watchlist alerts) or
-directly in `config.yaml`:
+Configure in the web UI (gear → Configuration → Alerts) or directly in
+`config.yaml`:
 
 ```yaml
 watchlist_alerts:
@@ -1608,6 +1608,35 @@ watchlist_alerts:
 - `effect: "flash"` does a 3-second rapid attention-grabbing flash.
 - Changes apply live without a service restart.
 
+### Emergency alerts
+
+The Emergencies tab can do the same when a plane in range squawks 7700
+(general emergency), 7600 (radio failure) or 7500 (hijack). It's on by
+default, in red, and has its own settings beside the watchlist's (gear →
+Configuration → Alerts):
+
+```yaml
+emergency_alerts:
+  enabled: true
+  trigger: "continuous_dismissable"   # "continuous_dismissable" | "live" | "continuous"
+  effect: "pulse_dot"     # "pulse_dot" | "pulse" | "dot" | "flash"
+  color: "#ef4444"
+```
+
+- `trigger: "continuous_dismissable"` (the default) alerts from a new
+  emergency until you open the tab, for up to a day. Each browser
+  remembers what it has shown you.
+- `trigger: "live"` alerts only while a plane is on the code.
+- `trigger: "continuous"` alerts for a day after each emergency, even
+  after you look.
+- An emergency that lasted under a minute stops counting once it's over;
+  that's usually a pilot dialing past the code.
+- Whatever you choose, the tab is red for as long as a plane is on one of
+  the codes, like the other tabs that plane is on.
+
+For a message to your phone, turn on **Emergency squawk** on the
+Notifications tab (see below).
+
 ### Notifications
 
 Push notifications to your phone via [ntfy](https://ntfy.sh) when
@@ -1629,13 +1658,10 @@ notifications:
     daily_summary: false     # sent once a day at daily_summary.time
     emergency_squawk: false
     capacity_low: true       # ON by default: the disk is filling up
-    capacity_recovered: true # ON by default: the disk is back to normal
-    update_available: false
   cooldown_minutes:
     watchlist_hit: 10        # suppress same-aircraft repeats within 10 min
     special_aircraft: 30
     emergency_squawk: 60
-    update_available: 1440   # 24 hours
   rate_limit_per_hour: 20    # overall ceiling across all events
   quiet_hours:
     enabled: false
@@ -1657,8 +1683,8 @@ notifications:
 Aerodrome, such as `http://192.0.2.10:8000` on your LAN, or a Tailscale or
 reverse-proxy address. When it is set, tapping a notification opens the
 matching page (a watchlist hit opens the Watchlist tab with the aircraft
-highlighted, a receiver-offline alert opens `/status`), and watchlist and
-special-aircraft alerts get a Track button. Leave it blank if your phone
+highlighted, an emergency opens the Emergencies tab, a receiver-offline
+alert opens `/status`), and alerts about an aircraft get a Track button. Leave it blank if your phone
 can't reach Aerodrome directly; notifications still arrive, without the tap
 action. The web UI also accepts requests addressed to this URL's host name
 (see *Remote access*).
@@ -1668,10 +1694,10 @@ either the projected database size leaves less disk headroom than
 `headroom_threshold` (default 1.2, the same ratio as the Status page's
 Capacity card), or free disk drops below the larger of
 `disk_free_floor_mb` (1024 MB) and `disk_free_pct_floor` (5% of the disk).
-`capacity_recovered` follows when the condition clears; it has to improve by
-10% beyond the threshold first, so a value hovering at the line doesn't
-alert repeatedly. Set `capacity.enabled: false` to turn the evaluation off,
-or turn off the two events individually.
+A "back to normal" message follows when the condition clears; it has to
+improve by 10% beyond the threshold first, so a value hovering at the line
+doesn't alert repeatedly. `capacity.recovery_notification: false` turns that
+message off, and `capacity.enabled: false` turns the whole check off.
 
 **Two setup paths:**
 
@@ -1792,15 +1818,16 @@ first (reinstalling the notification server also resets it).
 - `daily_summary` — an end-of-day digest (counts, records, watchlist
   hits), sent at `notifications.daily_summary.time` (default 20:00, in
   your time zone). Off by default.
-- `emergency_squawk` — an aircraft appears squawking 7500, 7600 or 7700
-  (per-aircraft cooldown 60 minutes). Off by default, because a
+- `emergency_squawk` — a plane in range squawks 7500, 7600 or 7700. One
+  message per emergency, and a new one from the same plane waits for the
+  cooldown (60 minutes). One that starts during quiet hours is sent when
+  they end, if the plane is still on the code. Off by default, because a
   misconfigured transponder on the ground can sit on 7700 indefinitely.
-- `capacity_low` / `capacity_recovered` — the disk-capacity alert and its
-  all-clear (see above). **On by default.**
-- `update_available` — a newer Aerodrome release was found on GitHub.
-  Fires once per discovery (24-hour cooldown). Off by default, and it also
-  needs **Send ntfy push notification** on in Configuration → Updates (see
-  *Updating*).
+- `capacity_low` — the disk-capacity alert (see above). **On by default.**
+
+Messages about Aerodrome updates have their own setting,
+`updates.github.notify.ntfy` (see *Updating*), shown on both the
+Notifications and the Updates tab. Off by default.
 
 **Test your setup** with the "Send test" button on the Notifications
 tab. Works even when notifications are disabled, so you can verify
@@ -1810,8 +1837,8 @@ the reason for each suppression (cooldown, rate limit, quiet hours,
 etc.), which is the fastest way to debug why a notification didn't
 arrive.
 
-If a send fails, watchlist and special-aircraft alerts wait a minute
-before trying the server again, doubling up to 10 minutes. A successful
+If a send fails, watchlist, special-aircraft and emergency alerts wait a
+minute before trying the server again, doubling up to 10 minutes. A successful
 send or saving your settings ends the wait. Other alerts are always tried.
 
 ## Performance diagnostic

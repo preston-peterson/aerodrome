@@ -205,13 +205,30 @@ def fill_status(conn):
 # Reading the list
 # ---------------------------------------------------------------------------
 
+def _fresh(config):
+    """s since the last sighting on the code that still count as being on it now."""
+    return max(120, 3 * int(config.get("receiver", {}).get("poll_interval") or 60))
+
+
+def summary(conn, config, now):
+    """For the tab's count and alert, without the list: {"count": the rows the tab shows (the brief
+    ones are left out), "latest_at": when the newest of them started, "last_at": the latest sighting
+    of any of them on its code}. The times are None when there are none."""
+    count, latest_at, last_at = conn.execute(
+        "SELECT COUNT(*), MAX(started_at), MAX(ended_at) FROM (SELECT started_at, ended_at, next_squawk "
+        "FROM emergencies ORDER BY started_at DESC, icao LIMIT ?) "
+        "WHERE ended_at - started_at >= ? OR (next_squawk IS NULL AND ended_at >= ?)",
+        (MAX_LISTED, BRIEF, now - _fresh(config))).fetchone()
+    return {"count": count, "latest_at": latest_at, "last_at": last_at}
+
+
 def listed(conn, config, now, limit=MAX_LISTED):
     """{"emergencies": newest first, "total", "fill"}. Each has the table's columns and
     `meaning`, `duration` (s), `active` (on the code in the last few polls), `brief`, `trend`
     (while active), `landed` ({airport, name, runway, at} or None), `in_range`, `carried_on`
     (still in range CARRIED_ON after the code changed, then left), `replay` (its sightings are
     still kept, with positions), and the plane's type and registration."""
-    fresh = max(120, 3 * int(config.get("receiver", {}).get("poll_interval") or 60))
+    fresh = _fresh(config)
     rows = [dict(zip(_COLS, r)) for r in conn.execute(
         f"SELECT {', '.join(_COLS)} FROM emergencies ORDER BY started_at DESC, icao LIMIT ?", (limit,))]
     total = conn.execute("SELECT COUNT(*) FROM emergencies").fetchone()[0]

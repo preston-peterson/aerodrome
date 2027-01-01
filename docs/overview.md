@@ -76,7 +76,7 @@ Military: auto-detected military flights based on hex ranges, callsign prefixes,
 :::
 
 :::feature
-Emergencies: every time a plane in range squawked 7700 (general emergency), 7600 (radio failure) or 7500 (hijack), kept for good. Each one says when, how long, and what the plane did next: where it landed, the code it went back to, or that it left range still on it. The tab is red only while one is happening.
+Emergencies: every time a plane in range squawked 7700 (general emergency), 7600 (radio failure) or 7500 (hijack), kept for good. Each one says when, how long, and what the plane did next: where it landed, the code it went back to, or that it left range still on it. The tab is red while one is happening, and pulses after a new one until you open it (you choose how, or turn it off).
 :::
 
 :::feature

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Version: 3.4.214
+# Version: 3.4.215
 """
 main.py — Aerodrome ADS-B Tracker
 
@@ -274,32 +274,64 @@ def _migrate_config_plain(config: dict) -> dict:
 
 
 # Keys that have outlived their purpose and should be removed from
-# on-disk configs at next migration. Each entry is the top-level key
-# name; nested deprecated keys would need a different shape and aren't
-# supported yet.
+# on-disk configs at next migration. Each entry is a dotted path.
 #
 # - `first_run`: introduced for the v3.4.x setup-wizard system,
 #   rendered vestigial by the wizard removal in v3.4.28. The validator
 #   was already ignoring it as an unknown key; v3.4.35 stops it
 #   appearing in on-disk configs at all so `cat config.yaml` is clean
 #   on freshly-migrated installs.
-DEPRECATED_CONFIG_KEYS = {
+# - The other three (v3.4.215) were second switches, not shown on the
+#   Configuration page, for messages that have a visible one
+#   (notifier.SWITCHED_ELSEWHERE), and a cooldown nothing read.
+DEPRECATED_CONFIG_KEYS = (
     "first_run",
-}
+    "notifications.events.capacity_recovered",
+    "notifications.events.update_available",
+    "notifications.cooldown_minutes.update_available",
+)
+
+
+def _keep_next_comment(section, key) -> None:
+    """ruamel hangs the comment block above the next setting on the key before it, so
+    deleting `key` would take that block along. Move it to the key that now comes first."""
+    at = list(section).index(key)
+    token = (getattr(section, "ca", None) and section.ca.items.get(key) or [None] * 4)[2]
+    _own, blank, rest = (token.value if token else "").partition("\n\n")
+    if not blank:
+        return
+    previous = list(section)[at - 1] if at else None
+    held = section.ca.items.get(previous) if previous is not None else None
+    if held and held[2]:
+        held[2].value = held[2].value.rstrip("\n") + "\n\n" + rest
+    elif previous is not None:
+        token.value = "\n\n" + rest
+        section.ca.items[previous] = [None, None, token, None]
 
 
 def _strip_deprecated_keys(config) -> list:
-    """Remove top-level keys listed in DEPRECATED_CONFIG_KEYS from `config`.
+    """Remove the keys listed in DEPRECATED_CONFIG_KEYS from `config`.
 
     Mutates `config` in place. Returns the list of keys that were removed
     so the migration message can show what changed. Works on either a
     plain dict or a ruamel.yaml CommentedMap — both support `del`.
     """
     removed = []
-    for key in DEPRECATED_CONFIG_KEYS:
-        if key in config:
-            del config[key]
-            removed.append(key)
+    for path in DEPRECATED_CONFIG_KEYS:
+        *parents, key = path.split(".")
+        section = config
+        for name in parents:
+            section = section.get(name) if isinstance(section, dict) else None
+        if not isinstance(section, dict) or key not in section:
+            continue
+        if path == "notifications.events.capacity_recovered" and section[key] is False:
+            # Turned off by hand: the switch the page shows takes that over.
+            capacity = config["notifications"].get("capacity")
+            if isinstance(capacity, dict):
+                capacity["recovery_notification"] = False
+        _keep_next_comment(section, key)
+        del section[key]
+        removed.append(path)
     return removed
 
 

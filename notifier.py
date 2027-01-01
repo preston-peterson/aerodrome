@@ -68,10 +68,7 @@ KNOWN_EVENTS = {
     # v3.0.2: GitHub-Releases update channel notification. Fires once when
     # the background scheduler discovers a strictly-newer release than
     # what's currently known (transition event, not a per-tick spam).
-    # Opt-in via both updates.github.notify.ntfy AND
-    # notifications.events.update_available — same two-key gate other
-    # ntfy events use. Default cooldown is 24h so a discovered update
-    # doesn't re-fire every poll until the user applies it.
+    # The caller checks updates.github.notify.ntfy; see SWITCHED_ELSEWHERE.
     "update_available",
     # "test" is a pseudo-event used by send_test() — bypasses gating.
     "test",
@@ -85,13 +82,22 @@ NEVER_COOLDOWN = {"receiver_offline", "receiver_recovered", "new_record",
                   "update_available", "test"}
 
 
+# Events with their own switch elsewhere in the config, checked before notify() is
+# called: updates.github.notify.ntfy and notifications.capacity.recovery_notification.
+# Until v3.4.215 each also needed a notifications.events flag that the
+# Configuration page didn't show, so ticking the visible box alone did nothing.
+SWITCHED_ELSEWHERE = {"update_available", "capacity_recovered"}
+
+
 # Events the collector raises again on every poll while their aircraft stays in
 # range, because a failed send sets no cooldown. After a failure they wait, so an
 # unreachable server costs one 5 s timeout now and then, not one per aircraft per
-# poll. Everything else fires once, so it always gets its attempt.
+# poll. So do the repeats of a `once` message (an emergency) that failed. Everything
+# else fires once, so it always gets its attempt.
 RETRIES_BY_ITSELF = {"watchlist_hit", "special_aircraft"}
 SEND_HOLD_FIRST_SEC = 60
 SEND_HOLD_MAX_SEC = 600
+ONCE_REMEMBERED = 500      # `once` messages remembered; the oldest go first
 
 
 def _to_latin1_safe(s: str) -> str:
@@ -169,6 +175,9 @@ class Notifier:
         # Rolling log of timestamps for rate-limit-per-hour enforcement.
         # deque so prune-old is O(k) where k is events older than 1h.
         self._send_timestamps: Deque[float] = deque()
+        # Messages raised on every poll but meant to arrive once (notify's `once`):
+        # True = sent, False = tried and failed, None = not tried yet.
+        self._once: Dict[str, Optional[bool]] = {}
         # After a failed send: when RETRIES_BY_ITSELF events may try again, and
         # how long the next hold is. Any successful send clears both.
         self._send_hold_until: float = 0.0
@@ -229,7 +238,7 @@ class Notifier:
     def _event_enabled(self, event: str) -> bool:
         events = self._cfg.get("events") or {}
         # Test events always pass the gate (we're explicitly bypassing).
-        if event == "test":
+        if event == "test" or event in SWITCHED_ELSEWHERE:
             return True
         return bool(events.get(event, False))
 
@@ -323,7 +332,8 @@ class Notifier:
                aircraft_icao: Optional[str] = None,
                click_route: Optional[str] = None,
                track_url: Optional[str] = None,
-               extra_line: Optional[Callable[[], Optional[str]]] = None) -> bool:
+               extra_line: Optional[Callable[[], Optional[str]]] = None,
+               once: Optional[str] = None) -> bool:
         """Attempt to send a notification. Returns True if sent, False
         if suppressed for any reason. Never raises.
 
@@ -334,8 +344,8 @@ class Notifier:
         tags — list of ntfy tag strings (emoji or named, e.g. ['warning']).
         aircraft_icao — if set, per-aircraft cooldown applies for this event.
         click_route — v2.43.0: logical destination hint for the notification
-            tap action. One of 'live', 'watchlist', 'military', 'stats',
-            'status'. Combined with `notifications.public_url` from config
+            tap action. One of 'live', 'watchlist', 'military', 'emergencies',
+            'stats', 'status'. Combined with `notifications.public_url` from config
             to build the actual Click URL. If public_url isn't set or
             click_route is None, no Click header is sent and taps do the
             ntfy default (open ntfy app). No breakage for users who haven't
@@ -348,6 +358,10 @@ class Notifier:
             alert is really going out), and its line, if any, is appended to
             the body. For work that costs something per call, such as a
             FlightAware route lookup for a watchlist alert. Errors are ignored.
+        once — v3.4.215: a name for what this is about. Callers may repeat the
+            call on every poll: once a message with this name has been sent, the
+            rest are ignored, and one held back (quiet hours, cooldown, a failed
+            send) goes out on a later call.
         """
         now_ts = time.time()
 
@@ -365,6 +379,13 @@ class Notifier:
             title = "[DEMO] " + title
 
         with self._lock:
+            first_call = once is None or once not in self._once
+            if once is not None:
+                if self._once.setdefault(once, None):
+                    return False
+                while len(self._once) > ONCE_REMEMBERED:
+                    del self._once[next(iter(self._once))]
+
             # Gate 1: notifications disabled entirely
             if event != "test" and not self._enabled():
                 self._drop("disabled")
@@ -378,8 +399,9 @@ class Notifier:
             # Gate 3: quiet hours (test bypasses)
             if event != "test" and self._in_quiet_hours(now_ts):
                 self._drop("quiet_hours")
-                self._record(now_ts, event, title, body, priority or self._priority_default(),
-                             aircraft_icao, sent=False, reason="quiet_hours")
+                if first_call:      # one line in the log, not one per poll
+                    self._record(now_ts, event, title, body, priority or self._priority_default(),
+                                 aircraft_icao, sent=False, reason="quiet_hours")
                 return False
 
             # Gate 4: per-aircraft cooldown
@@ -388,7 +410,8 @@ class Notifier:
                 return False
 
             # Gate 4b: the server just failed, and this event will fire again
-            if event in RETRIES_BY_ITSELF and now_ts < self._send_hold_until:
+            retry = event in RETRIES_BY_ITSELF or (once is not None and self._once.get(once) is False)
+            if retry and now_ts < self._send_hold_until:
                 self._drop("send_hold")
                 return False
 
@@ -430,6 +453,8 @@ class Notifier:
         )
 
         with self._lock:
+            if once is not None:
+                self._once[once] = ok
             if ok:
                 self._send_hold_until = 0.0
                 self._send_hold_sec = SEND_HOLD_FIRST_SEC
@@ -693,6 +718,7 @@ class Notifier:
             'live'      → /         (with ?icao=… + &highlight=1 if icao given)
             'watchlist' → /?tab=watchlist  (+ icao/highlight)
             'military'  → /?tab=military   (+ icao/highlight)
+            'emergencies' → /?tab=emergencies (+ icao/highlight)
             'stats'     → /?tab=stats
             'status'    → /status
             'updates'   → /updates    (v3.0.2)
@@ -708,10 +734,10 @@ class Notifier:
             if icao:
                 return f"{base}/?tab=watchlist&icao={icao.upper()}&highlight=1"
             return f"{base}/?tab=watchlist"
-        if route == "military":
+        if route in ("military", "emergencies"):
             if icao:
-                return f"{base}/?tab=military&icao={icao.upper()}&highlight=1"
-            return f"{base}/?tab=military"
+                return f"{base}/?tab={route}&icao={icao.upper()}&highlight=1"
+            return f"{base}/?tab={route}"
         if route == "stats":
             return f"{base}/?tab=stats"
         if route == "status":
