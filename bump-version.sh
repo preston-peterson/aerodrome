@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 3.4.216
+# Version: 3.4.217
 # =============================================================================
 # bump-version.sh — Bump Aerodrome version + auto-update CHANGELOG.md
 # =============================================================================
@@ -15,7 +15,8 @@
 #                                                 writes nothing)
 #
 # Every REQUIRED gate (Python syntax, import, name resolution, JavaScript
-# parse, type-shape, installer consistency, FAA registry age, PII,
+# parse, type-shape, installer consistency, FAA registry age,
+# component check age, PII,
 # documentation images) runs BEFORE anything is written. A gate failure writes nothing: fix the problem
 # and re-run the same command — a re-run of the same `set` re-runs every gate
 # and, from the same inputs, rewrites byte-identical files. A skipped gate
@@ -56,7 +57,7 @@
 #                                         — never for a release you publish)
 #
 # There is no skip flag for the Python syntax, import, installer-consistency,
-# FAA-registry-age, PII or documentation-image gates.
+# FAA-registry-age, component-check-age, PII or documentation-image gates.
 #
 # Examples:
 #   ./bump-version.sh patch "Fixed sorting bug on Live tab"
@@ -772,6 +773,22 @@ echo "FAA registry age check..."
 if ! python3 "${SCRIPT_DIR}/scripts/check_faa_data.py" "$SCRIPT_DIR"; then
     echo ""
     echo "  !! Release aborted: the lists built from the FAA registry are too old (above)."
+    nothing_written
+    exit 1
+fi
+echo ""
+
+# =============================================================================
+# Component check age — REQUIRED (v3.4.217+), no skip flag, no network.
+# =============================================================================
+# scripts/check_components.py: the minimums in requirements.txt are what brings a
+# security fix to a running install, so a release needs them (and the bundled
+# Leaflet) checked against the published problems within the last 30 days.
+# `venv/bin/python3 scripts/check_components.py --refresh` does that check.
+echo "Component security check age..."
+if ! python3 "${SCRIPT_DIR}/scripts/check_components.py" "$SCRIPT_DIR"; then
+    echo ""
+    echo "  !! Release aborted: the components need a security check first (above)."
     nothing_written
     exit 1
 fi

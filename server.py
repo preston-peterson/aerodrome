@@ -1,4 +1,4 @@
-# Version: 3.4.216
+# Version: 3.4.217
 """
 server.py — Web server and API for the ADS-B tracker.
 
@@ -67,6 +67,7 @@ import release_signature
 import airports as airports_data
 import airport_events
 import airport_traffic
+import mcp_server
 import flights as flights_mod
 # v3.4.148: every config.yaml write goes through config_io (all or nothing,
 # under CONFIG_LOCK).
@@ -12471,6 +12472,7 @@ def get_app(config: dict, config_path: str) -> FastAPI:
                             "not_signed", f"{refusal} Nothing was changed.", 409, detail=detail)
                     logger.warning(f"Update to {new_version}: not a signed release: "
                                    f"{signature['message']}" + (f"\n{detail}" if detail else ""))
+                updater.check_python(staging, new_version)
                 if updater.deps_changed(staging, install_dir):
                     logger.info(f"Update to {new_version}: Python requirements changed; "
                                 f"installing them")
@@ -13833,6 +13835,114 @@ def get_app(config: dict, config_path: str) -> FastAPI:
         elif airports:
             result["current_leg"] = None
         return result
+
+    # --- AI apps (v3.4.217) ---
+    # mcp_server.py answers /mcp from the functions behind Aerodrome's own pages.
+    # Off (and a plain 404) unless mcp.enabled; the host and same-origin rules
+    # above apply to it like to everything else.
+    def _mcp_or_none(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except HTTPException as e:
+            if e.status_code in (400, 404):
+                return None
+            raise
+
+    def _mcp_bearing(lat, lon):
+        rx = CONFIG.get("receiver") or {}
+        spots = (rx.get("latitude"), rx.get("longitude"), lat, lon)
+        return _dist_compass_bearing(*spots) if all(isinstance(v, (int, float)) for v in spots) else None
+
+    def _mcp_sightings(t0, t1):
+        conn = _open_db_conn(CONFIG["data"]["db_file"])
+        try:
+            return conn.execute("SELECT icao, callsign, aircraft_type, type_desc, seen_at, lat, lon, altitude, speed "
+                                "FROM all_sightings WHERE seen_at >= ? AND seen_at < ? ORDER BY seen_at", (t0, t1)).fetchall()
+        finally:
+            conn.close()
+
+    def _mcp_oldest_sighting():
+        conn = _open_db_conn(CONFIG["data"]["db_file"])
+        try:
+            return conn.execute("SELECT MIN(seen_at) FROM all_sightings").fetchone()[0] or 0
+        finally:
+            conn.close()
+
+    def _mcp_describe(rows):
+        """Each aircraft's tail number and marks, as on Aerodrome's own lists."""
+        conn = _open_db_conn(CONFIG["data"]["db_file"])
+        try:
+            tails = dict(conn.execute("SELECT icao, registration FROM seen_aircraft WHERE icao IN (%s)"
+                                      % ",".join("?" * len(rows)), [a["icao"] for a in rows]))
+        finally:
+            conn.close()
+        for a in rows:
+            a["registration"] = tails.get(a["icao"])
+            a["aircraft_type"], a["type_desc"] = faa_types.correct(a["icao"], a["aircraft_type"], a["type_desc"])
+            _annotate_military(a)
+            _annotate_pia(a)
+            _annotate_watchlist(a)
+        return rows
+
+    def _mcp_route(ac):
+        """An overhead aircraft's route, as its page would show it; never a paid lookup."""
+        if (CONFIG.get("display") or {}).get("show_routes") is False or not ac.get("callsign") or ac.get("lat") is None:
+            return None
+        from anyio.from_thread import run as _run_on_loop
+        from functools import partial
+        r = _run_on_loop(partial(get_callsign_route, ac["callsign"], lat=ac["lat"], lon=ac["lon"],
+                                 track=ac.get("track"), fa="cached"))
+        if not r.get("found"):
+            return None
+        leg = r.get("current_leg") or r
+        return {"from": leg.get("origin_icao"), "from_name": leg.get("origin_name"),
+                "to": leg.get("dest_icao"), "to_name": leg.get("dest_name")}
+
+    mcp_lookups = mcp_server.Lookups(lambda: CONFIG, {
+        "live": get_live,
+        "search": get_search,
+        "aircraft": lambda icao: _mcp_or_none(get_aircraft_detail, icao),
+        "flights": lambda icao: get_aircraft_flights(icao, "all")["flights"],
+        "aircraft_airports": lambda icao: get_aircraft_airports(icao, limit=0),
+        "airports": lambda: get_live_airports()["airports"],
+        "find_airports": _search_airports,
+        "airport": lambda code: _mcp_or_none(get_airport_page, code),
+        "moves": lambda code, before, limit: _mcp_or_none(get_airport_moves, code, before=before, limit=limit),
+        "stats": get_stats,
+        "watchlist": get_watchlist_sightings,
+        "status": get_status,
+        "bearing": _mcp_bearing,
+        "distance": _distance_from_receiver,
+        "sightings": _mcp_sightings,
+        "oldest_sighting": _mcp_oldest_sighting,
+        "describe": _mcp_describe,
+        "route": _mcp_route,
+    }, lambda: tzwindow.resolve_tz(CONFIG))
+    mcp_app = mcp_server.Server(mcp_lookups, _get_running_version())
+
+    def _mcp_enabled():
+        return (CONFIG.get("mcp") or {}).get("enabled") is True
+
+    _MCP_OFF = {"error": "AI apps are turned off (Configuration → AI apps)."}
+
+    @app.api_route("/mcp", methods=["GET", "DELETE"], include_in_schema=False)
+    def mcp_no_stream():
+        """An app asking for an event stream or ending a session: there are none."""
+        return Response(status_code=405, headers={"Allow": "POST"}) if _mcp_enabled() else JSONResponse(status_code=404, content=_MCP_OFF)
+
+    @app.post("/mcp")
+    async def mcp_endpoint(request: Request):
+        if not _mcp_enabled():
+            return JSONResponse(status_code=404, content=_MCP_OFF)
+        from starlette.concurrency import run_in_threadpool
+        status, reply = await run_in_threadpool(mcp_app.handle, dict(request.headers), await request.body())
+        return Response(status_code=status) if reply is None else JSONResponse(status_code=status, content=reply)
+
+    @app.get("/api/mcp/status")
+    def get_mcp_status():
+        """For Configuration → AI apps: whether an app has connected since Aerodrome started."""
+        used = mcp_app.last_used
+        return {"enabled": _mcp_enabled(), "last_used_seconds_ago": None if used is None else max(0, int(time.time() - used))}
 
     @app.get("/api/aircraft/{icao}/photo")
     async def get_aircraft_photo(icao: str):

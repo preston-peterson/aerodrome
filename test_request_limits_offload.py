@@ -37,6 +37,7 @@ setUpModule, tearDownModule = repo_guard()
 # async I/O or is a thin shell that stays on the loop on purpose. (v3.4.149:
 # backup_import and restore_from_path are plain defs now.)
 ASYNC_HANDLER_ALLOWLIST = {
+    "mcp_endpoint",                 # reads the request, then answers in the threadpool (test_mcp_server)
     "get_resolve_tail", "enrich_aircraft_registry", "get_callsign_route",
     "get_aircraft_photo", "switch_to_real_execute",
 }

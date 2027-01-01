@@ -1,5 +1,5 @@
 # Aerodrome
-<!-- Version: 3.4.216 -->
+<!-- Version: 3.4.217 -->
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -170,12 +170,14 @@ aerodrome/
 ├── main.py                       entrypoint — wires up collector + web + notifier
 ├── updater.py                    update guard: staged apply, swap, automatic rollback (stdlib only)
 ├── auto_update.py                automatic updates: when a scheduled run is due, what the last one did
+├── python_support.py             the oldest Python Aerodrome runs on, and when each version's security fixes end
 ├── release_signature.py          is this the release that was signed? (checks only, stdlib only)
 ├── atomic_io.py                  crash-safe small-file writes (temp + fsync + rename)
 ├── config_io.py                  all-or-nothing config.yaml writes, last-good, startup recovery
 ├── restore_io.py                 full-backup restore: checked and staged, switched in at startup, rolled back if it won't load
 ├── collector.py                  ADS-B polling, classification, hexdb enrichment, SQLite writes
 ├── server.py                     FastAPI app — dashboard pages + the JSON API
+├── mcp_server.py                 AI apps: the /mcp address and its read-only lookups, off unless turned on
 ├── notifier.py                   ntfy push notifications with cooldowns
 ├── search.py                     Search-tab query language and ranking
 ├── tzwindow.py                   local days, hours and clock changes, in one place
@@ -217,6 +219,7 @@ aerodrome/
 │   ├── publish-release.sh        publishes + verifies a GitHub Release (--check-only pre-push)
 │   ├── check_release_zip.py      proves zip == git archive of a commit/tree; maintainer-path denylist
 │   ├── check_installers.py       installer-consistency release gate
+│   ├── check_components.py       release gate — packages and bundled Leaflet checked for known security problems (--refresh)
 │   ├── check_faa_data.py         release gate — the lists built from the FAA registry are under 30 days old (--refresh)
 │   ├── build_overview_pdf.py     rebuilds docs/Aerodrome_Overview.pdf
 │   ├── screenshots.py            takes docs/*.png: the real app, playing invented traffic
@@ -247,6 +250,7 @@ aerodrome/
 ├── test_bootstrap.py             installer tests — bootstrap.sh in a stub sandbox
 ├── test_bump_version.py          release tests — bump-version.sh gates, check, re-run, PDF
 ├── test_categorize.py            unit tests — military/civil classification
+├── test_check_components.py      release tests — the component security gate and its refresh
 ├── test_check_faa_data.py        release tests — the FAA registry age gate and its refresh
 ├── test_check_installers.py      release tests — installer-consistency gate
 ├── test_check_release_zip.py     release tests — zip checker, package + publish scripts
@@ -272,6 +276,7 @@ aerodrome/
 ├── test_main_status.py           unit tests — `main.py status`, the terminal summary
 ├── test_maintenance_locks.py     unit tests — one maintenance operation at a time, backups leave nothing behind
 ├── test_map_carto_key.py         unit tests — map.carto_api_key validation
+├── test_mcp_server.py            unit tests — AI apps: the protocol, every lookup, nothing private in an answer
 ├── test_migration_v7.py          unit tests — schema migration v7
 ├── test_ntfy_installer_helper.py unit tests — every ntfy entry point goes through the helper
 ├── test_ntfy_yaml.py             unit tests — notification-server settings (validation, server.yml, restore, Notifications tab, message cache)
@@ -280,6 +285,7 @@ aerodrome/
 ├── test_poll_robustness.py       unit tests — collector poll resilience to bad records
 ├── test_preflight.py             unit tests — startup config validation
 ├── test_privhelper.py            unit tests — the one sudo caller: argv, errors told apart in any language
+├── test_python_support.py        unit tests — supported Python versions, and refusing a release that needs a newer one
 ├── test_release_signature.py     unit tests — release signatures: Ed25519, altered trees, the copy in bootstrap.sh
 ├── test_request_limits_offload.py unit tests — request-size caps, the upload gate, handlers off the event loop
 ├── test_route_resolver.py        unit tests — route enrichment + current-leg inference
@@ -445,7 +451,9 @@ you. It checks GitHub once a month for a new release, and installs one
 only when you click Apply or turn on automatic updates. Your browser
 loads the map tiles from OpenStreetMap or CARTO. The fonts and the map
 library ship with Aerodrome. Weather radar (RainViewer), FlightAware
-routes and push notifications stay off until you set them up.
+routes, push notifications and AI apps stay off until you set them up.
+An AI app you connect sends what it looks up to the company that runs
+it; Configuration → AI apps says what that includes.
 
 Route lookups can be turned off with `display.show_routes`, and the
 update check with `updates.github.enabled`.

@@ -106,6 +106,10 @@ def build_worktree_fixture(dest, include_docs=False):
         p = dest / rel
         p.write_text(re.sub(r"(?m)^(# Built from the registry(?: file)? of )\d{4}-\d\d-\d\d",
                             rf"\g<1>{date.today()}", p.read_text(encoding="utf-8")), encoding="utf-8")
+    # So does the component check.
+    p = dest / "requirements.txt"
+    p.write_text(re.sub(r"(?m)^(# Checked for known security problems on )\d{4}-\d\d-\d\d",
+                        rf"\g<1>{date.today()}", p.read_text(encoding="utf-8")), encoding="utf-8")
     git(dest, "-c", "init.defaultBranch=main", "init", "-q")
     git(dest, "add", "-A")
     git(dest, "commit", "-qm", "fixture")
@@ -218,6 +222,7 @@ class GateBlocks(_FixtureCase):
         for gate in ("Python syntax check", "Pre-release import check",
                      "Static name-resolution check", "JavaScript parse check",
                      "Type-shape coverage audit", "Installer consistency check", "FAA registry age check",
+                     "Component security check age",
                      "PII audit", "Documentation image check"):
             self.assertIn(gate, out)
             self.assertLess(out.index(gate), out.index("Bumping version"), gate)

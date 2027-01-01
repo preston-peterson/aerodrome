@@ -10,7 +10,7 @@ Usage:
         # each error: {"path": "receiver.port", "message": "Must be 1-65535"}
         return error_response(errors)
 """
-# Version: 3.4.216
+# Version: 3.4.217
 
 import re
 import socket
@@ -1040,6 +1040,16 @@ def validate_config(cfg: Any) -> Errors:
             if wl is not None and not isinstance(wl, bool):
                 errs.append(("flightaware.watchlist_lookups", "Must be true or false"))
 
+    # v3.4.217: AI apps (mcp_server.py).
+    if "mcp" in cfg and cfg["mcp"] is not None:
+        if not isinstance(cfg["mcp"], dict):
+            errs.append(("mcp", "Must be a mapping"))
+        else:
+            for k in ("enabled", "watchlist"):
+                v = cfg["mcp"].get(k)
+                if v is not None and not isinstance(v, bool):
+                    errs.append((f"mcp.{k}", "Must be true or false"))
+
     return errs
 # The collector re-reads these from CONFIG on each poll interval.
 LIVE_KEYS = {
@@ -1091,6 +1101,8 @@ LIVE_KEYS = {
     "web.allowed_hosts",
     # v3.4.168: FlightAware lookups read CONFIG["flightaware"] on every lookup.
     "flightaware",
+    # v3.4.217: /mcp reads CONFIG["mcp"] on every request.
+    "mcp",
 }
 
 # Everything else requires a restart. The frontend uses this list to show

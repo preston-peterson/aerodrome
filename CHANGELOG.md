@@ -19,6 +19,30 @@ only if you want the implementation story. (Pre-v2.50.x entries predate this
 convention and read more uniformly dev-voiced — see them as historical
 archaeology rather than admin-facing release notes.)
 
+## [3.4.217] — 2027-01-01
+
+**You can now ask an AI app about your planes.** Connect an app such as Claude to Aerodrome, then ask things like “What was that low plane around 3 pm?”, “Has N512XY been here before?” or “Which airport near me is busiest today?” The app looks up the answer in your own history. It can only read: it can't change a setting, install an update or spend your FlightAware lookups.
+
+It's off until you turn it on: gear → Configuration → **AI apps** → **Let AI apps connect**. That page shows the steps for Claude Code, Claude Desktop and other apps that speak MCP (the Model Context Protocol). No restart is needed.
+
+Three things to know first:
+
+- **Answers go to the company that runs the AI app.** They say what flew by, how far away, and which airports are near you. That's enough to work out roughly where you are, but your exact location, settings, keys and logs are never included. Your watchlist is left out too, unless you tick a second box.
+- **The app has to run on your home network.** Claude's website and phone app can't reach Aerodrome.
+- **There's no password**, as with the rest of Aerodrome. While it's on, anyone on your network can connect an app.
+
+**The packages Aerodrome runs on are now kept up to date for security.** This update installs newer versions of several of them, so it can take a little longer than usual. From now on, a release can't be made unless they, and the map library, were checked against the published list of known security problems in the last 30 days. Your computer's own updates are still yours to install. SECURITY.md explains how it works.
+
+**An update that needs a newer Python than yours now says so.** It's refused before anything changes, and the version you have keeps running. This release runs on the same Python versions as the last one.
+
+### Behind the scenes
+
+- New settings `mcp.enabled` and `mcp.watchlist`, both `false`, are added to your `config.yaml` on the first start.
+- New address `POST /mcp`, which answers `404` while the setting is off, and `GET /api/mcp/status` for the Configuration page. There are nine read-only lookups; API.md lists them. Each answer is at most 10,000 characters, with distances in whole numbers and no coordinates.
+- The protocol is a small module of its own (`mcp_server.py`), with no new package. It speaks the 2026-07-28 version of MCP and the three before it, and was tried with Claude Code, the official MCP client and `mcp-remote`, the helper Claude Desktop uses.
+- `requirements.txt` has higher minimums, and now also names packages that used to come along with others. That is what makes an update replace an older copy. `scripts/check_components.py` is the new release check.
+- A refused update answers `409 python_too_old`. The oldest Python a release runs on is in `python_support.py`.
+
 ## [3.4.216] — 2026-12-31
 
 **"First seen" is no longer cut off on the Watchlist tab.** On most screens, the small "first seen 3d ago" note next to a plane's label ended in "…" or didn't show at all. It now sits beside the label when there's room and under it when there isn't, on phones too. Rows are no taller than before. On smaller laptop and tablet screens, the same note on the Military tab ran into the Type column; that is fixed as well.

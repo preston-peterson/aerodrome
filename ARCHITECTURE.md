@@ -53,6 +53,8 @@ The collector thread polls your local ADS-B receiver every N seconds (default 60
 | `categorize.py` | Aircraft category classification, applied at write time and in backfills |
 | `countries.py` | ICAO 24-bit address to country lookup |
 | `distance.py` | Great-circle distance and bearing helpers |
+| `mcp_server.py` | AI apps: the Model Context Protocol over one address (`/mcp`), answered from the same functions as the pages, field by field so nothing private slips out |
+| `python_support.py` | The oldest Python Aerodrome runs on, read by the updater before a release is installed, and when each version's security fixes end |
 | `flightaware.py` | FlightAware AeroAPI client for callsign route lookups, with a monthly call limit and caches |
 | `hexdb_resolver.py` | The hexdb.io tail-resolve queue and worker, shared by `server.py` and the collector |
 | `photo_resolver.py` | Aircraft photo lookup, cached in `photo_cache` |

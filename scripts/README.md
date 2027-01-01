@@ -4,7 +4,7 @@ Helper scripts that don't run as part of the Aerodrome service. Everything
 here is developer / maintainer tooling, safe to ignore at runtime.
 
 The release tooling (`screenshots.py`, `screenshot_traffic.py`, `check_release_zip.py`,
-`check_installers.py`, `check_faa_data.py`, `check_docs.py`, `build_overview_pdf.py`,
+`check_installers.py`, `check_faa_data.py`, `check_components.py`, `check_docs.py`, `build_overview_pdf.py`,
 `tech_debt_audit.py`, `package-release.sh`, `sign-release.sh`, `publish-release.sh`) is in the
 repository only: the release download leaves it out (`.gitattributes`).
 
@@ -111,6 +111,25 @@ python3 scripts/check_faa_data.py --refresh  # download the registry once (75 MB
 
 `--refresh` needs `scripts/doc8643.csv`, a local copy of ICAO's type list that
 isn't in the repository (`scripts/shape_coverage.py --update-cache` fetches it).
+
+## `check_components.py`
+
+Aerodrome's Python packages and the Leaflet it ships, checked for known security
+problems. An update only installs a newer package when `requirements.txt` asks for
+one, so the minimums in that file are what brings a fix to a running install. This
+is a **required** step of every `bump-version.sh` run, with no skip flag: it stops
+the release when the last check is more than 30 days old, or the list has changed
+since. It reads the date at the end of `requirements.txt` and never uses the network.
+
+```bash
+python3 scripts/check_components.py                     # when they were checked; exit 1 when too long ago
+venv/bin/python3 scripts/check_components.py --refresh  # check them now (5 s); dates the file when nothing is known
+```
+
+`--refresh` asks osv.dev about each minimum, the packages they bring in and
+Leaflet, and PyPI whether each minimum still runs on the oldest Python Aerodrome
+supports. It names the line to change for anything it finds. Only package names and
+versions are sent.
 
 ## `check_installers.py`
 

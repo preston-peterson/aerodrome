@@ -6,6 +6,16 @@ Aerodrome is a self-hosted ADS-B tracker maintained as a one-person hobby projec
 
 Only the **latest released version** receives security patches. If you find an issue, please test against the latest release before reporting; if the issue persists there, the report will be acted on.
 
+## Keeping the parts up to date
+
+Aerodrome runs on a handful of Python packages and ships one JavaScript library (Leaflet). What keeps them patched:
+
+- **A release can't be made without a recent check.** Each package, the packages those bring in, and Leaflet are checked against the published security problems ([OSV](https://osv.dev)). The release tooling refuses to go on when the last check is more than 30 days old, or when the list has changed since.
+- **An update brings the fixes to installs that are already running.** When a problem affects a version an install could still have, `requirements.txt` asks for the fixed one, and the in-app update installs it.
+- **Releases are signed**, and an update that isn't is refused.
+
+The operating system, its Python and the web browser are yours to keep updated.
+
 ## Reporting a Vulnerability
 
 **Please do not file a public GitHub issue for security vulnerabilities.** Use GitHub's private vulnerability reporting:
@@ -59,9 +69,9 @@ Known limits of this boundary:
 
 **Out of scope** (please report upstream or to the appropriate party):
 
-- Issues in third-party dependencies (FastAPI, uvicorn, requests, ruamel.yaml, etc.) — please report to the upstream project.
+- Issues in third-party dependencies (FastAPI, uvicorn, requests, ruamel.yaml, etc.) — please report to the upstream project. Do tell us when the latest Aerodrome release still accepts a version with a known problem.
 - Issues in dump1090, readsb, tar1090, or other ADS-B receiver software — those are separate projects.
-- "The web UI has no authentication" — by design, see the threat model above.
+- "The web UI has no authentication", or that AI apps (`/mcp`, off by default) have none — by design, see the threat model above.
 - Issues only exploitable when Aerodrome is intentionally exposed to an untrusted network.
 - Denial-of-service via traffic flooding — Aerodrome has no rate limiting, and LAN deployment is the assumed posture.
 - Theoretical issues without a clear exploitation path.

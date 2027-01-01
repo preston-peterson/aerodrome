@@ -1,8 +1,21 @@
-# Version: 3.4.216
-fastapi>=0.104.0
-uvicorn>=0.24.0
-requests>=2.32.0
+# Version: 3.4.217
+# These minimums are what brings security fixes to an install that's already running:
+# an update only installs newer packages when a line here asks for them. Packages that
+# others pull in are listed too, for the same reason. scripts/check_components.py
+# checks them against the published problems; a release needs a check under 30 days old.
+fastapi>=0.136.1
+starlette>=1.3.1
+uvicorn>=0.46.0
+anyio>=4.14.2
+requests>=2.33.0
+urllib3>=2.8.0
+idna>=3.15
+certifi>=2026.10.18
+h11>=0.16.0
+pydantic>=2.9.0
+opentelemetry-api>=1.45.2
 pyyaml>=6.0
 psutil>=5.9.0
 ruamel.yaml>=0.18
-python-multipart>=0.0.6
+python-multipart>=0.0.31
+# Checked for known security problems on 2027-01-01, list d7cad09e.

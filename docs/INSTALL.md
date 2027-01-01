@@ -946,6 +946,35 @@ restart itself on this install". Put the rule back with the command in
 *Applying sudoers updates* below (or re-run `install.sh`), or update by
 hand (Option 3).
 
+### Security fixes in the packages Aerodrome uses
+
+An update also installs newer versions of the Python packages Aerodrome
+runs on, but only when the release asks for them. Every release is checked
+against the published list of known security problems, and asks for a fixed
+version when there is one, so keeping Aerodrome up to date keeps its
+packages up to date. The computer's own updates (`sudo apt upgrade` and the
+like) are still yours to install; they cover Python itself.
+
+### Moving to a newer Python
+
+An update that needs a newer Python than yours is refused before anything
+changes, and Aerodrome keeps running as it was. A newer Python comes with a
+newer release of the computer's system: Ubuntu 22.04 has 3.10 and Ubuntu 24.04
+has 3.12, for example.
+
+After moving the system, give Aerodrome a fresh `venv` folder. Your settings
+and history aren't in it. In Aerodrome's folder, as the account it runs as:
+
+```bash
+sudo systemctl stop aerodrome
+mv venv venv-old
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt
+sudo systemctl start aerodrome
+```
+
+Once Aerodrome is back up, delete `venv-old`.
+
 ### Config auto-migration (all paths)
 
 Regardless of which update path you use, Aerodrome handles config
@@ -1447,12 +1476,39 @@ editable on the Configuration page, in the tab named in the last column.
 | `map.default_theme` | `auto` | Basemap tiles: `auto` (follows the app's theme), `light` or `dark`. The map's sun/moon toggle overrides it per browser. | Map |
 | `map.carto_api_key` | `""` | Free CARTO key; without it the dark basemap is watermarked. Light maps work without one. The Map tab walks you through getting it. | Map |
 | `map.type_shapes` | `true` | Draw a per-type aircraft silhouette instead of the generic chevron. | Map |
+| `mcp.enabled` | `false` | Let an AI app look things up (see *AI apps* below). | AI apps |
+| `mcp.watchlist` | `false` | Let its answers use your watchlist and its labels. | AI apps |
 | `military.use_db_flags` | `true` | Also trust the receiver's own military flag. | Military |
 | `stats.groups.*` | all `true` | Turns whole Stats sections on or off: `today`, `airports`, `extremes`, `composition`, `patterns`, `history`, `records`, `coverage`. `stats.cards.*` toggles single cards, and `stats.groups_order` sets the order. | Stats |
 
 The **Airports** group on the Stats tab shows the takeoffs and landings your
 receiver saw (today, and the busiest airports); how long that history is kept
 is `retention.airport_days`.
+
+### AI apps
+
+An AI app such as Claude can look things up in Aerodrome, so you can ask
+“What was that low plane around 3 pm?” or “Has N512XY been here before?” It's
+off until you tick **Let AI apps connect** under Configuration → AI apps. That
+page then shows the steps for Claude Code, Claude Desktop and other apps that
+speak MCP (the Model Context Protocol).
+
+- **It only reads.** An app can't change settings, install updates or spend
+  your FlightAware lookups.
+- **Answers go to the company that runs the AI app.** They say what flew by,
+  how far away and in which direction, and which airports are near you, which is
+  enough to work out roughly where you are. Your exact location, settings, keys
+  and logs are never in an answer. An AI that runs on your own computer keeps it
+  all at home.
+- **Your watchlist is left out** until you tick the second box.
+- **The app has to be on your home network.** Claude's website and phone app
+  run elsewhere and can't reach Aerodrome.
+- **There's no password**, like the rest of Aerodrome: while it's on, anyone on
+  your network can connect an app to it.
+
+If an app can't connect, check that it uses the address the page shows. An
+address by name has to be one Aerodrome answers to (`web.allowed_hosts`, see
+*Remote access*).
 
 ### Data quality filters
 

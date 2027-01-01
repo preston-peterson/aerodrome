@@ -1,5 +1,5 @@
 # =============================================================================
-# Version: 3.4.216
+# Version: 3.4.217
 # Aerodrome — Example/Reference Configuration
 # =============================================================================
 # This is the canonical default config shipped with each Aerodrome release.
@@ -176,6 +176,16 @@ flightaware:
   # message shows it. Off by default: busy watchlist aircraft can use up a
   # month's lookups quickly.
   watchlist_lookups: false
+
+# v3.4.217: let an AI app, such as Claude, look things up in Aerodrome. It can
+# only read. Configuration → AI apps has the address and the steps for each app,
+# and says what an answer contains. Live-reloadable (no restart needed).
+mcp:
+  # Off unless you turn it on. Like the rest of Aerodrome it has no password:
+  # anyone on your network can use it while it's on.
+  enabled: false
+  # Let answers use your watchlist and its labels.
+  watchlist: false
 
 # --- Data Retention (days) ---
 # Each tab keeps its own history. Data older than these limits is

@@ -121,6 +121,7 @@ The `?icaos=` query string is comma-separated. The response is `{hex: registrati
 | PUT | `/api/config` | Replace config (full document). Body: `{"config": {...}}` |
 | GET | `/api/ui-config` | UI-only subset of config (track link provider, distance unit, map prefs including `map.carto_api_key` and `map.airports` — `off`, `major` (default) or `all`, the airport layer's starting choice, the Watchlist and Emergencies tabs' alert settings (`watchlist_alerts`, `emergency_alerts`), etc.) |
 | GET | `/api/flightaware/status` | The FlightAware key's state (`key_last4` only, never the key), this month's lookups against `monthly_limit` (`count`; `key_count` is those made with the current key, `null` until known; `earlier_keys` lists this month's earlier keys as `{last4, count}`), whether lookups are paused, and FlightAware's own usage figure for this key (`usage`: `lookups` billed, without the free usage checks, and `total_cost`), with the same for every key on the account in `usage.account`. Free calls, cached 10 minutes, can lag an hour |
+| GET | `/api/mcp/status` | AI apps: `{enabled, last_used_seconds_ago}` (`null` when no app has connected since Aerodrome started) |
 | POST | `/api/flightaware/test` | Check the saved FlightAware key with FlightAware's free usage call: `{ok, state: ok\|invalid\|error\|no_key, message}` |
 | GET | `/api/config/db-tuning` | What the SQLite tuning auto-detect resolved to on this machine |
 | GET | `/api/config/backups` | List automatic config backups (made on every save) |
@@ -269,6 +270,7 @@ Every refusal leaves Aerodrome's own files as they were and keeps the release st
 | 409 | `update_pending` | The previous update is still being confirmed — try again in a minute (or, when it stopped part-way through switching files, it is put back at the next start) |
 | 409 | `downgrade_refused`, `same_version` | See above |
 | 409 | `not_signed` | The release isn't signed, or its files don't match its signature (`detail` lists them). `allow_downgrade` doesn't change this, so a release from before 3.4.213 can't be applied |
+| 409 | `python_too_old` | The release needs a newer Python than this one; `message` names both |
 | 409 | `not_writable` | Folders the update must replace aren't writable by the account Aerodrome runs as; `message` has the command that fixes it |
 | 400 | `bad_version` | The staged `VERSION` isn't a release number (X.Y.Z) |
 | 500 | `stage_failed` | Copying the release to the side failed (for a reason other than disk space), or its staged copy changed while it was being checked |
@@ -320,6 +322,28 @@ Two refusals keep their older bodies, with no `code` and nothing recorded: `409 
 | GET | `/static/*` | Shared scripts, styles, icons, fonts and data files (theme, time formatting, airports, map shapes). Mounted via FastAPI StaticFiles. |
 
 ---
+
+## AI apps (MCP)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/mcp` | A Model Context Protocol server over HTTP, for AI apps. `404` unless `mcp.enabled` is on. `GET` and `DELETE` answer `405` |
+
+One JSON-RPC request per `POST`, one `application/json` reply; no sessions and no event streams. It answers protocol versions `2026-07-28` (each request carries its version in `_meta`, with the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers) and `2025-11-25`, `2025-06-18` and `2025-03-26` (which start with `initialize`). Only tools are offered, and all of them only read:
+
+| Tool | Answers |
+|---|---|
+| `overhead_now` | What the receiver hears now, nearest first. `within`, `military_only`, `limit` |
+| `overhead_earlier` | What flew by around a `time`, with each aircraft's nearest and lowest point then. `minutes`, `within`, `sort`, `limit` |
+| `search_aircraft` | The Search tab's `query`, with `sort`, `direction`, `limit`, `offset` |
+| `aircraft_details` | One `aircraft` by tail number, ICAO hex or callsign |
+| `airport` | One nearby `airport`'s day and usual traffic; the list of them without a code |
+| `airport_movements` | Its takeoffs and landings, newest first. `before`, `limit` |
+| `statistics` | Today's numbers, the last 7 days and the records |
+| `watchlist_sightings` | Watchlist aircraft seen lately. Only there when `mcp.watchlist` is on |
+| `receiver_status` | Whether Aerodrome and the receiver are working |
+
+Answers are JSON text of at most 10,000 characters. They never hold positions, settings, keys, addresses or paths; distances are whole numbers. Without `mcp.watchlist` nothing in them says what is on the watchlist.
 
 ## Calling these from outside the dashboard
 

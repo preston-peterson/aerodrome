@@ -729,6 +729,82 @@ class TestConfigFitsOnPhones(_ConfigPage):
                          "sudo /usr/local/libexec/aerodrome/aerodrome-helper ntfy-uninstall --purge")
 
 
+class TestAiApps(_ConfigPage):
+    """Configuration → AI apps (v3.4.217): off says what it does; the steps show once it's
+    saved, for the address the page was opened with."""
+
+    def open_with(self, mcp, used=None):
+        self.config = json.loads(json.dumps(_CONFIG))
+        if mcp is not None:
+            self.config["mcp"] = mcp
+        self.used = used
+        self.saved = []
+
+        def config(req):
+            if req.method == "PUT":
+                self.saved.append(True)
+                return {"ok": True, "changed": ["mcp.enabled"], "needs_restart": False}
+            return self.config
+        self.page.set_viewport_size({"width": self.WIDTH, "height": 900})
+        self.site.api["/api/config"] = config
+        self.site.api["/api/status"] = _status()
+        self.site.api["/api/mcp/status"] = lambda req: {"enabled": True, "last_used_seconds_ago": self.used}
+        self.open("/config")
+        self.advance(1000)
+        self.tab("ai")
+
+    def test_off_says_where_the_data_goes_and_asks_for_nothing(self):
+        for mcp in ({"enabled": False, "watchlist": False}, None):
+            self.open_with(mcp)
+            text = self.text("#content")
+            self.assertIn("Where your data goes.", text)
+            self.assertNotIn("Connect your app", text)
+            self.assertFalse(self.page.is_visible("[data-path='mcp.watchlist']"))
+            self.assertTrue(self.page.evaluate("deepEqual(originalConfig, workingConfig)"))
+            self.advance(30000, step=5000)
+            self.assertEqual(self.site.count("/api/mcp/status"), 0)
+
+    def test_ticking_it_shows_the_steps_once_saved(self):
+        self.open_with({"enabled": False, "watchlist": False})
+        self.page.check("[data-path='mcp.enabled']")
+        self.assertIn("Save, and the steps to connect your app appear here.", self.text("#aiConnect"))
+        self.assertTrue(self.page.is_visible("[data-path='mcp.watchlist']"))
+        self.assertTrue(self.page.evaluate("tabIsDirty('ai')"))
+        self.page.click("#btnSave")
+        self.advance(1000, step=250)
+        self.assertEqual(self.saved, [True])
+        self.assertIn("nothing has connected yet", self.text("#aiConnect"))
+        self.used = 5                                             # an app connects: the page says so by itself
+        self.advance(12000, step=2000)
+        self.assertIn("last used just now", self.text("#aiConnect"))
+        self.page.uncheck("[data-path='mcp.enabled']")
+        self.assertEqual(self.text("#aiConnect").strip(), "")
+        self.assertEqual(self.errors, [])
+
+    def test_the_steps_for_each_app_use_this_pages_address(self):
+        self.open_with({"enabled": True, "watchlist": False}, used=250)
+        url = self.page.evaluate("location.origin") + "/mcp"
+        self.assertIn("last used 4 minutes ago", self.text("#aiConnect"))
+        self.assertEqual(self.page.text_content(".ai-code pre"), f"claude mcp add --transport http aerodrome {url}")
+        self.page.click(".ai-apps button:has-text('Claude Desktop')")
+        self.assertEqual(json.loads(self.page.text_content(".ai-code pre")), {"mcpServers": {"aerodrome": {
+            "command": "npx", "args": ["-y", "mcp-remote", url, "--allow-http"]}}})
+        self.page.click(".ai-apps button:has-text('Another app')")
+        self.assertEqual([json.loads(t) if t.startswith("{") else t for t in self.page.eval_on_selector_all(".ai-code pre", "e => e.map(x => x.textContent)")],
+                         [{"mcpServers": {"aerodrome": {"url": url}}}, url])
+        self.assertEqual(self.page.evaluate("document.querySelectorAll('.ai-code button')[1].dataset.copy"), url)
+        self.assertEqual(self.page.eval_on_selector_all(".ai-apps [aria-pressed=true]", "e => e.map(x => x.textContent)"), ["Another app"])
+
+    def test_it_stops_asking_when_you_leave_the_tab(self):
+        self.open_with({"enabled": True, "watchlist": True}, used=90000)
+        self.assertIn("last used 1 day ago", self.text("#aiConnect"))
+        self.tab("web")
+        self.advance(11000, step=1000)
+        n = self.site.count("/api/mcp/status")
+        self.advance(40000, step=5000)
+        self.assertEqual(self.site.count("/api/mcp/status"), n)
+
+
 class TestFlightAwareSettings(_ConfigPage):
     """Configuration → Display → FlightAware routes (v3.4.168): sign-up steps
     without a key; a saved key shows as its last 4 characters only, with this

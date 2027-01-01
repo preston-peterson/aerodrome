@@ -1,4 +1,4 @@
-<!-- Version: 3.4.216 -->
+<!-- Version: 3.4.217 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -209,6 +209,21 @@ body { font-family:var(--font); background:var(--bg0); color:var(--t1); min-heig
     padding:6px 10px;
 }
 .carto-step .hint { font-size:11px; color:var(--t3); margin-top:6px; line-height:1.4; }
+/* v3.4.217: AI apps. */
+.ai-lead { font-size:13px; color:var(--t2); line-height:1.55; margin:0 0 14px; max-width:720px; }
+.ai-lead b { color:var(--t1); font-weight:500; }
+.ai-wl { display:contents; }
+.ai-wl[hidden] { display:none; }
+.ai-h { font-size:14px; font-weight:600; margin:20px 0 10px; padding-top:16px; border-top:1px solid var(--bdr); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.ai-apps { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
+.ai-apps button { font:500 12px var(--font); padding:6px 12px; border-radius:6px; border:1px solid var(--bdr); background:var(--bg1); color:var(--t2); cursor:pointer; }
+.ai-apps button.on { border-color:var(--cyan); color:var(--cyan); }
+.ai-code { display:flex; gap:8px; align-items:flex-start; margin-top:8px; }
+.ai-code pre { flex:1; min-width:0; margin:0; font:12px/1.5 var(--mono); color:var(--t1); background:var(--bg2); border:1px solid var(--bdr); border-radius:6px; padding:8px 10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-foot { font-size:12px; color:var(--t2); line-height:1.5; margin:10px 0 0; }
+.ai-steps { margin-bottom:0; }
+.ai-steps p code { font:12px var(--mono); color:var(--t1); }
+@media (max-width:640px) { .ai-code { flex-direction:column; } .ai-code pre { width:100%; } }
 /* v3.4.168: Display → FlightAware routes (optional AeroAPI key). */
 .fa-box { grid-column:1 / -1; border:1px solid var(--bdr); border-radius:10px; padding:14px 16px 6px;
           background:var(--bg1); margin:4px 0 10px; min-width:0; }
@@ -583,6 +598,7 @@ const TABS = [
     { id:'alerts',        label:'Alerts',           render:() => sectionAlerts(),           prefix:'watchlist_alerts', also:['emergency_alerts'] },
     { id:'stats',         label:'Stats',            render:() => sectionStats(),            prefix:'stats' },
     { id:'notifications', label:'Notifications',    render:() => sectionNotifications(),    prefix:'notifications' },
+    { id:'ai',            label:'AI apps',          render:() => sectionAi(),               prefix:'mcp' },
     { id:'updates',       label:'Updates',          render:() => sectionUpdates(),          prefix:'updates' },
     { id:'demo',          label:'Demo',             render:() => sectionDemo(),             prefix:'__demo__' },
     { id:'backup',        label:'Backup & Restore', render:() => sectionBackupRestore(),    prefix:'__backup__' },
@@ -1345,6 +1361,7 @@ function onFieldChange(el) {
     // edit rather than only on save.
     if (path && path.indexOf('retention.') === 0) validateRetentionLive();
     if (path === 'map.carto_api_key') syncCartoKeyWhy();
+    if (path === 'mcp.enabled') aiPaint();
     updateSaveBar();
 }
 
@@ -4977,6 +4994,97 @@ async function nfSaveNtfyConfig(trigger) {
 
 
 // =============================================================================
+// Section: AI apps (v3.4.217) — mcp.enabled, mcp.watchlist, and how to connect
+// =============================================================================
+// The steps show once the setting is saved, for the address this page was opened
+// with. GET /api/mcp/status says when an app last used it (since the last restart).
+let _aiApp = 'code', _aiUsed = null, _aiTimer = null;
+
+const aiCode = t => `<div class="ai-code"><pre>${escapeAttr(t)}</pre><button type="button" class="btn" data-copy="${escapeAttr(t)}" onclick="copyToClipboard(this.dataset.copy, this)">Copy</button></div>`;
+const aiStep = (n, title, body) => `<div class="carto-step"><div class="carto-n">${n}</div><div style="min-width:0"><h3>${title}</h3>${body}</div></div>`;
+
+function aiSteps() {
+    const url = location.origin + '/mcp';
+    if (_aiApp === 'code') {
+        return aiStep(1, 'Run this in a terminal', '<p>On a computer on your home network that has Claude Code.</p>' +
+                aiCode(`claude mcp add --transport http aerodrome ${url}`)) +
+            aiStep(2, 'Ask something', '<p>Start Claude Code and try “What\'s overhead right now?”</p>');
+    }
+    if (_aiApp === 'desktop') {
+        const args = ['-y', 'mcp-remote', url].concat(location.protocol === 'http:' ? ['--allow-http'] : []);
+        return aiStep(1, 'Install Node.js', '<p>Claude Desktop can\'t open a home network address by itself. It uses a small free helper, mcp-remote, which needs Node.js on that computer.</p>') +
+            aiStep(2, 'Add Aerodrome to its config file', '<p>In Claude Desktop, open Settings → Developer → Edit Config and add this:</p>' +
+                aiCode(JSON.stringify({mcpServers: {aerodrome: {command: 'npx', args}}}, null, 2))) +
+            aiStep(3, 'Restart Claude Desktop', '<p>Then try “What\'s overhead right now?”</p>');
+    }
+    return aiStep(1, 'Add Aerodrome to the app\'s MCP settings', '<p>Most apps, LM Studio for example, have a file called <code>mcp.json</code> that takes this:</p>' +
+            aiCode(JSON.stringify({mcpServers: {aerodrome: {url}}}, null, 2))) +
+        aiStep(2, 'If it only asks for an address', aiCode(url));
+}
+
+function aiTag() {
+    if (_aiUsed === null) return '<span class="fa-tag">nothing has connected yet</span>';
+    const m = Math.floor(_aiUsed / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    const ago = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+    return `<span class="fa-tag ok">last used ${m < 1 ? 'just now' : h < 1 ? ago(m, 'minute') : d < 1 ? ago(h, 'hour') : ago(d, 'day')}</span>`;
+}
+
+function aiConnect() {
+    const on = getAt(workingConfig, 'mcp.enabled') === true, saved = getAt(originalConfig, 'mcp.enabled') === true;
+    if (!on) return '';
+    if (!saved) return '<p class="ai-foot">Save, and the steps to connect your app appear here.</p>';
+    const apps = [['code', 'Claude Code'], ['desktop', 'Claude Desktop'], ['other', 'Another app']];
+    const here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    return `<div class="ai-h">Connect your app <span id="aiTag">${aiTag()}</span></div>
+        <div class="ai-apps">${apps.map(([id, label]) =>
+            `<button type="button" class="${_aiApp === id ? 'on' : ''}" aria-pressed="${_aiApp === id}" onclick="_aiApp='${id}';aiPaint()">${label}</button>`).join('')}</div>
+        <div class="carto-steps ai-steps">${aiSteps()}</div>
+        ${here ? '<p class="ai-foot">You opened Aerodrome on the computer it runs on, so this address only works there. For another computer, open this page from that one.</p>' : ''}
+        <p class="ai-foot">The app has to run on your home network. Claude's website and phone app can't reach Aerodrome.</p>`;
+}
+
+function aiPaint() {
+    const box = document.getElementById('aiConnect'), wl = document.querySelector('.ai-wl');
+    if (box) box.innerHTML = aiConnect();
+    if (wl) wl.hidden = getAt(workingConfig, 'mcp.enabled') !== true;
+}
+
+// Every 10 s while the steps are showing, so the page says so when an app connects.
+async function loadAiStatus() {
+    clearTimeout(_aiTimer);
+    if (activeTab !== 'ai' || getAt(originalConfig, 'mcp.enabled') !== true) return;
+    try {
+        const r = await fetch('/api/mcp/status');
+        if (r.ok) _aiUsed = (await r.json()).last_used_seconds_ago;
+    } catch (e) { /* the next try may work */ }
+    const tag = document.getElementById('aiTag');
+    if (tag) tag.innerHTML = aiTag();
+    clearTimeout(_aiTimer);
+    _aiTimer = setTimeout(loadAiStatus, 10000);
+}
+
+function sectionAi() {
+    return `
+        <div class="section">
+            <div class="section-head">
+                <div class="section-title">AI apps</div>
+                <div class="section-sub">ask an AI about your planes</div>
+            </div>
+            <p class="ai-lead">Connect an AI app such as Claude to Aerodrome, then ask it things like <b>“What was that low plane around 3 pm?”</b>, <b>“Anything military overhead?”</b> or <b>“Has N512XY been here before?”</b>
+                It can only look things up. It can't change settings, install updates or use your FlightAware lookups.</p>
+            <div class="carto-why"><span class="k">Where your data goes.</span> Answers are sent to the company that runs your AI app. They say what flew by, how far away it was and in which direction, and which airports are near you.
+                That's enough to work out roughly where you are. Your exact location, settings, keys and logs are never included. An AI that runs on your own computer keeps it all at home.</div>
+            <div class="form-grid">
+                ${field({label:'Let AI apps connect', hint:'Off unless you turn it on. Takes effect when you save.', path:'mcp.enabled', type:'checkbox'})}
+                <div class="ai-wl" ${getAt(workingConfig, 'mcp.enabled') === true ? '' : 'hidden'}>
+                    ${field({label:'Include my watchlist', hint:'Lets answers use your watchlist and its labels.', path:'mcp.watchlist', type:'checkbox'})}
+                </div>
+            </div>
+            <div id="aiConnect">${aiConnect()}</div>
+        </div>`;
+}
+
+// =============================================================================
 // Section: Updates (v3.0.7)
 // =============================================================================
 //
@@ -6275,6 +6383,7 @@ function renderAll() {
         populateRetentionPreview();
     }
     if (activeTab === 'display') faPaint();
+    if (activeTab === 'ai') loadAiStatus();
 }
 
 // v2.41.32: shared helper — attaches scroll-arrow behaviour to a

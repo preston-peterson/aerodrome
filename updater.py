@@ -546,6 +546,31 @@ def stage(install_dir, update_root, preserve, ts):
     return staging
 
 
+_MINIMUM_RE = re.compile(r"^MINIMUM = \((\d+), (\d+)\)", re.M)
+
+
+def release_minimum_python(release_dir):
+    """The oldest Python a release runs on, read from its python_support.py without
+    running it. None when it doesn't say (releases before 3.4.217)."""
+    try:
+        m = _MINIMUM_RE.search((Path(release_dir) / "python_support.py").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def check_python(staging, new_version, running=None):
+    """Refuse a release that needs a newer Python than this one, by name: otherwise it
+    would be refused as "failed to load", which doesn't say what to do about it."""
+    need = release_minimum_python(staging)
+    have = tuple(running or sys.version_info[:2])
+    if need and have < need:
+        raise ApplyError("python_too_old",
+                         f"Aerodrome {new_version} needs Python %d.%d or newer, and this computer runs it on "
+                         "Python %d.%d. Nothing was changed, and this version keeps working. Documentation → "
+                         "Installation → \"Moving to a newer Python\" has the steps." % (need + have), 409)
+
+
 def _requirement_lines(path):
     try:
         text = Path(path).read_text()

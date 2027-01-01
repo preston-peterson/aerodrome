@@ -16,6 +16,7 @@
 /scripts/check_installers.py export-ignore
 /scripts/check_docs.py export-ignore
 /scripts/check_faa_data.py export-ignore
+/scripts/check_components.py export-ignore
 /scripts/build_overview_pdf.py export-ignore
 /scripts/tech_debt_audit.py export-ignore
 /scripts/screenshots.py export-ignore

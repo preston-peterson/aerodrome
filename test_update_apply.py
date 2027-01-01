@@ -1823,6 +1823,16 @@ class TestApplyEndpoint(_EndpointCase):
         self.assertIn("install -r", self.pip_log.read_text())
         self.assertEqual(updater.pending(self.inst)["pip_warning"], b["pip_warning"])
 
+    def test_a_release_that_needs_a_newer_python_is_refused_before_pip(self):
+        before = self.live_snapshot()
+        self.stage_release(NEW, extra={"requirements.txt": "something-new>=2\n", "python_support.py": "MINIMUM = (3, 99)\n"})
+        r = self.apply()
+        b = _body(r)
+        self.assertEqual((_status(r), b["code"]), (409, "python_too_old"), b)
+        self.assertIn(f"Aerodrome {NEW} needs Python 3.99", b["message"])
+        self.assertFalse(self.pip_log.exists())
+        self.assertEqual(self.live_snapshot(), before)
+
     def test_pip_fails_and_release_doesnt_load_is_deps_failed(self):
         self.stage_release(NEW, reqs="# Version: y\nexample-pkg>=2\n",
                            extra={"server.py": "import example_missing_pkg_b4\ndef get_app(): pass\n"})
